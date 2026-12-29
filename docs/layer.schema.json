@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "pattern": "^[^<>\\p{Cc}\\p{Cs}\\p{Zl}\\p{Zp}]+$"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000,
+      "pattern": "^[^<>\\p{Cc}\\p{Cs}\\p{Zl}\\p{Zp}]+$"
+    },
+    "credits": {
+      "maxItems": 64,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100,
+        "pattern": "^[^<>\\p{Cc}\\p{Cs}\\p{Zl}\\p{Zp}]+$"
+      }
+    },
+    "license": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[^<>\\p{Cc}\\p{Cs}\\p{Zl}\\p{Zp}]+$"
+    },
+    "position": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "number",
+          "minimum": -10000000,
+          "maximum": 10000000
+        },
+        {
+          "type": "number",
+          "minimum": -10000000,
+          "maximum": 10000000
+        },
+        {
+          "type": "number",
+          "minimum": -10000000,
+          "maximum": 10000000
+        }
+      ],
+      "items": false,
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "rotation": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "number",
+          "minimum": -10000000,
+          "maximum": 10000000
+        },
+        {
+          "type": "number",
+          "minimum": -10000000,
+          "maximum": 10000000
+        },
+        {
+          "type": "number",
+          "minimum": -10000000,
+          "maximum": 10000000
+        }
+      ],
+      "items": false,
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "scale": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 1000000
+    }
+  },
+  "additionalProperties": false
+}

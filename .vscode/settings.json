@@ -1,0 +1,6 @@
+{
+  "json.schemas": [
+    { "fileMatch": ["/world/*.json", "!/world/view.json"], "url": "./docs/layer.schema.json" },
+    { "fileMatch": ["/world/view.json"], "url": "./docs/view.schema.json" }
+  ]
+}

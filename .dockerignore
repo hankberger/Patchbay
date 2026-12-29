@@ -1,0 +1,11 @@
+**
+!package.json
+!package-lock.json
+!src/
+!src/**
+!world/
+!world/*
+!scripts/
+!scripts/*.ts
+!docs/
+!docs/notices.md

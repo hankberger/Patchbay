@@ -1,0 +1,101 @@
+name: Patchbay
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  PATCHBAY_REPO: ${{ github.repository }}
+
+concurrency:
+  group: world-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  content:
+    name: Review world changes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # The merge commit and both parents are needed for an accurate comparison.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: incoming
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Identify content changes
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          MERGE_SHA: ${{ github.sha }}
+        run: |
+          if git -C incoming diff --quiet --no-ext-diff "$BASE_SHA" "$MERGE_SHA" -- world/; then
+            echo 'No world content changed. Review application or documentation changes separately before running them.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            code=$?
+            if [ "$code" != 1 ]; then exit "$code"; fi
+            echo 'world=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Prepare the base revision in a separate worktree
+        if: steps.scope.outputs.world == 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: git -C incoming worktree add --detach ../trusted "$BASE_SHA"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.scope.outputs.world == 'true'
+        with:
+          node-version-file: trusted/.nvmrc
+          package-manager-cache: false
+      - name: Install the base revision's locked dependencies
+        if: steps.scope.outputs.world == 'true'
+        working-directory: trusted
+        run: npm ci --ignore-scripts --no-fund --no-audit
+      - name: Validate world data and render both revisions
+        if: steps.scope.outputs.world == 'true'
+        working-directory: trusted
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          MERGE_SHA: ${{ github.sha }}
+        run: npm run review -- "$BASE_SHA" "$MERGE_SHA" --photos
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.scope.outputs.world == 'true'
+        id: preview
+        with:
+          name: world-review
+          path: trusted/dist/review/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Link the review artifact
+        if: steps.scope.outputs.world == 'true'
+        env:
+          LINK: ${{ steps.preview.outputs.artifact-url }}
+        run: echo "[Download the playable review]($LINK)" >> "$GITHUB_STEP_SUMMARY"
+
+  main:
+    name: Verify merged world
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-fund --no-audit
+      - run: npm run verify
+      - run: npm run test:browser
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: patchbay-offline
+          path: dist/index.html
+          if-no-files-found: error
+          retention-days: 14
