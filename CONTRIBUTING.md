@@ -17,7 +17,7 @@ The agent runs `npm run contribute -- prepare` to produce `dist/contribution/ind
 
 ## What happens on GitHub
 
-With [the pipeline](docs/pipeline.md) enabled, GitHub validates the proposed merge, builds a playable **world-review** artifact, checks browser budgets and opens the actual web build in Chromium. The merge queue checks again with earlier changes included. Conflicts and failed checks stop the merge. A revised contribution needs a new local preview and approval.
+[The pipeline](docs/pipeline.md) validates the proposed merge, builds a playable **world-review** artifact, checks browser budgets and opens the actual web build in Chromium. GitHub may ask a maintainer to start CI for a first-time contributor. A content PR must pass against the latest main. Conflicts, a newer base or failed checks stop the merge. A revised contribution needs a new local preview and approval.
 
 Automation checks technical compatibility. Contributors are responsible for permission, attribution and the impact on other work. Discuss changes in the PR and propose a revert if needed. Any content-only PR can qualify, even if it was submitted outside the agent workflow.
 

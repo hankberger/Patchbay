@@ -25,14 +25,15 @@ type File = { filename: string; previous_filename?: string; status: string }
 type Rule = {
   type: string
   parameters?: {
-    required_approving_review_count?: number
+    require_code_owner_review?: boolean
     dismiss_stale_reviews_on_push?: boolean
-    require_last_push_approval?: boolean
+    required_review_thread_resolution?: boolean
     strict_required_status_checks_policy?: boolean
     required_status_checks?: { context: string; integration_id: number }[]
   }
 }
 type Api = (path: string, method?: 'GET' | 'POST' | 'PUT', payload?: object) => Promise<unknown>
+type TokenKind = 'app' | 'actions'
 
 function isWorldFile(path: string) {
   if (['world/view.json', 'world/sky.png', 'world/sky.jpg'].includes(path)) return true
@@ -57,9 +58,9 @@ export function mergePolicy(rules: Rule[]) {
   const approval = rules.some(
     (r) =>
       r.type === 'pull_request' &&
-      (r.parameters?.required_approving_review_count ?? 0) >= 1 &&
+      r.parameters?.require_code_owner_review &&
       r.parameters?.dismiss_stale_reviews_on_push &&
-      r.parameters.require_last_push_approval
+      r.parameters.required_review_thread_resolution
   )
   const gate = rules.filter(
     (r) =>
@@ -75,12 +76,12 @@ export function mergePolicy(rules: Rule[]) {
     (!queued && !gate.some((r) => r.parameters?.strict_required_status_checks_policy))
   )
     throw new Error(
-      'Missing active main protection. Require the Patchbay gate, stale review dismissal, last push approval and a queue or strict checks.'
+      'Missing active main protection. Require code owners, fresh reviews, resolved conversations and the Patchbay gate with a queue or strict checks.'
     )
   return queued ? 'queue' : 'strict'
 }
 
-export async function land(repo: string, run: Run, api: Api) {
+export async function land(repo: string, run: Run, api: Api, tokenKind: TokenKind) {
   const sha = run.head_sha
   const fork = run.head_repository
   if (
@@ -124,20 +125,24 @@ export async function land(repo: string, run: Run, api: Api) {
   }
   if (!contentOnly(files, pr.changed_files)) return 'Outside world content. Leave for maintainer review.'
   const policy = mergePolicy((await api('/rules/branches/main?per_page=100')) as Rule[])
+  if (policy === 'queue' && tokenKind !== 'app')
+    throw new Error('Use a dedicated GitHub App for merge queue events.')
   const current = (await api(path)) as Pr
   if (!matches(current) || current.base.sha !== pr.base.sha || current.changed_files !== pr.changed_files)
     return 'PR changed during classification'
-  // Pin both writes. GitHub still enforces the required job, queue, reviews and conflicts.
-  await api(path + '/reviews', 'POST', {
-    event: 'APPROVE',
-    commit_id: sha,
-    body: 'Automated world data review. Patchbay gate passed on this revision.',
-  })
+  // This job cannot approve reviews. Ask GitHub to enforce the current branch
+  // rules, CODEOWNERS and conflicts for this exact commit, with no bypass.
   if (policy === 'strict') {
     const result = (await api(path + '/merge', 'PUT', { sha, merge_method: 'squash' })) as {
       merged: boolean
     }
     if (!result.merged) throw new Error('Protected merge did not complete. Check main and the PR status.')
+    if (tokenKind === 'actions') {
+      // A GITHUB_TOKEN push cannot start another run. This event always uses
+      // the latest trusted default branch, never a ref from the contributor.
+      await api('/dispatches', 'POST', { event_type: 'patchbay-world-merged' })
+      return 'Merged through strict checks and requested a fresh main build'
+    }
     return 'Merged through strict checks'
   }
   type Status = { status: string; uuid?: string; details?: { uuid?: string } }
@@ -157,34 +162,41 @@ export async function land(repo: string, run: Run, api: Api) {
 if (import.meta.main) {
   const repo = process.env.GITHUB_REPOSITORY!
   const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH!, 'utf8'))
-  const token = process.env.PATCHBAY_APP_TOKEN
+  const token = process.env.PATCHBAY_MERGE_TOKEN
+  const kind = process.env.PATCHBAY_TOKEN_KIND
   if (
     !token ||
+    (kind !== 'app' && kind !== 'actions') ||
     event.repository.full_name !== repo ||
     event.repository.default_branch !== 'main' ||
     process.env.GITHUB_EVENT_NAME !== 'workflow_run' ||
     process.env.GITHUB_REF !== 'refs/heads/main'
   )
-    throw new Error('Expected a trusted workflow_run on main with a repository app token')
+    throw new Error('Expected a trusted workflow_run on main with a repository token')
   console.log(
-    await land(repo, event.workflow_run, async (path, method = 'GET', body) => {
-      const res = await fetch('https://api.github.com/repos/' + repo + path, {
-        method,
-        redirect: 'error',
-        signal: AbortSignal.timeout(20000),
-        headers: {
-          Authorization: 'Bearer ' + token,
-          Accept: 'application/vnd.github+json',
-          'Content-Type': 'application/json',
-          'X-GitHub-Api-Version': '2026-03-10',
-        },
-        body: body && JSON.stringify(body),
-      })
-      if (!res.ok)
-        throw new Error(
-          'GitHub refused ' + method + ' ' + path.split('?')[0] + ' (HTTP ' + res.status + ')'
-        )
-      return res.json()
-    })
+    await land(
+      repo,
+      event.workflow_run,
+      async (path, method = 'GET', body) => {
+        const res = await fetch('https://api.github.com/repos/' + repo + path, {
+          method,
+          redirect: 'error',
+          signal: AbortSignal.timeout(20000),
+          headers: {
+            Authorization: 'Bearer ' + token,
+            Accept: 'application/vnd.github+json',
+            'Content-Type': 'application/json',
+            'X-GitHub-Api-Version': '2026-03-10',
+          },
+          body: body && JSON.stringify(body),
+        })
+        if (!res.ok)
+          throw new Error(
+            'GitHub refused ' + method + ' ' + path.split('?')[0] + ' (HTTP ' + res.status + ')'
+          )
+        return res.status === 204 ? undefined : res.json()
+      },
+      kind
+    )
   )
 }

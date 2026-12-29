@@ -14,7 +14,7 @@ npm start
 
 The last command starts the live server. If you already have a Git checkout, skip the bundle and use that checkout. You can also use the extracted ZIP directly for local work. The standalone `dist/index.html` needs no Node installation.
 
-Before going public, agree on rights for the code and contributed art, credit, and how people can raise concerns. This starter does not grant a license for new contributions. Create a repository on GitHub with main as the default branch, connect that repository as origin, then push main. Follow [the pipeline setup](pipeline.md#one-time-repository-setup) to protect main and authorize automated content merges. No repository is created automatically.
+To contribute to [Patchbay](https://github.com/hankberger/Patchbay), use the [agent guide](../AGENTS.md). For an independent community, agree on rights for code and contributed art, credit and how people can raise concerns. This starter does not grant a license for new contributions. Create a repository with main as the default branch, connect it as origin, then push main. Follow [the pipeline setup](pipeline.md#one-time-repository-setup) to protect main and authorize automated content merges.
 
 ## Host the shared world
 

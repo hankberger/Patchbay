@@ -11,12 +11,12 @@ flowchart TD
     approve -->|Yes| pr[Agent pushes the previewed commit and opens a PR]
     pr --> gate{Patchbay gate}
     gate -->|Failed check or conflict| build
-    gate -->|Only world files| app[GitHub App approves the tested commit]
-    gate -->|Code or workflows| human[Maintainer review]
-    app --> queue[Merge queue tests the combined scene]
-    human --> queue
-    queue -->|Failure| build
-    queue -->|Pass| main[Merge to main and verify the build]
+    gate -->|Only world files| bot[Trusted job requests a merge of this commit]
+    gate -->|Code or workflows| human[Code owner reviews the change]
+    bot --> current{Still current with main?}
+    human --> current
+    current -->|No| build
+    current -->|Yes| main[Squash into main and verify the build]
     main -->|Tests pass and Pages enabled| publish[Publish the tested web directory]
 ```
 
@@ -50,37 +50,40 @@ Append `--dry-run` to verify the receipt without a push or API request. The ID b
 
 ## What GitHub enforces
 
-[Patchbay gate](../.github/workflows/world.yml) is a single required job. It runs on PRs to main, on `merge_group` and after pushes to main. The check has no path filter. A content-only PR gets the following checks.
+[Patchbay gate](../.github/workflows/world.yml) runs on PRs to main, merge groups and published revisions. The check has no path filter. A content-only PR gets the following checks.
 
 1. Compare main with the proposed merge. Reject unexpected paths, executable files, symlinks, mixed engine changes and invalid layer IDs. Tooling and locked dependencies come from the trusted base. The candidate supplies data only.
 2. Compile both worlds. Check glTF structure, self-contained resources, images, transforms, duplicate IDs, orphaned placement files and [resource budgets](format.md#browser-budget).
 3. Render both revisions in Chromium. Test the actual chunked web package with desktop and mobile viewports. Check content hashes, initial transfers, WebGL and browser errors.
 4. Attach a **world-review** artifact with offline comparison, screenshots and `report.json`. The job summary compares opening costs against the limits.
-5. After success, a separate [trusted workflow](../.github/workflows/land.yml) checks the live PR, head commit, fork identity, every changed path including rename sources, and the active main rules. Only a complete content-only diff can get the App's approval. Both approval and merge requests name the tested SHA. The privileged job never checks out the fork, loads its artifacts, installs packages or evaluates PR text.
+5. After success, a [trusted workflow](../.github/workflows/land.yml) checks the live PR, head commit, fork identity, every changed path including rename sources, and the active main rules. It can request a squash merge for that exact commit only when the complete diff consists of world data. The job runs from main, has read-only access to pull requests and cannot approve a review. It never checks out the fork, loads its artifacts, installs packages or evaluates PR text.
+6. GitHub enforces strict checks. If another PR lands first, update the proposed change and run the checks again. After an automatic merge the trusted job sends a [repository dispatch](https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs) because a push made with the built-in token does not normally start a build. Manual merges trigger a push build. Both paths verify main, package the web build and publish the same tested files.
 
-A PR with no world changes runs the application test suite with read-only access on a disposable GitHub-hosted runner. Code, workflow, dependency and documentation changes need human approval. The App never approves these. Submit content and code separately.
+A PR with no world changes runs the application test suite with read-only access on a disposable GitHub-hosted runner. [CODEOWNERS](../.github/CODEOWNERS) assigns all paths to a maintainer except world data. Code, workflow, dependency and documentation changes require an approving code-owner review. GitHub reads ownership from the base branch. A change cannot remove its own review requirement. Submit content and code separately.
 
 ## One-time repository setup
 
 A local clone cannot enforce GitHub settings. Set up the following in the **shared repository only**. No secret belongs in the repository files or a prompt.
 
-1. Use `main` as the default branch. Enable Actions and squash merging. Run the workflow once so GitHub recognizes **Patchbay gate**. Retain read-only default workflow permissions. Use GitHub-hosted runners for untrusted PRs. GitHub may still request approval for runs from new forks under the repository's [fork settings](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/approve-runs-from-forks).
-2. Import [main.ruleset.json](../.github/main.ruleset.json) in **Settings → Rules → Rulesets**, or use the command below once with an administrator account. Check for existing, overlapping rules first. The template has no bypass actors. It blocks force pushes and deletion, requires a PR, one fresh approval, resolved conversations, the check from GitHub Actions and a merge queue. The App supplies the one approval for world data. Leave code approval to maintainers.
-3. Install a dedicated GitHub App on just this repository. Give it **Contents** and **Pull requests** read and write access, plus the default metadata access. Do not grant administration, workflow editing or bypass rights. Store its client ID as the repository variable `PATCHBAY_APP_CLIENT_ID`. Create the `patchbay-merge` environment, restrict deployment branches to the protected `main` branch, and put `PATCHBAY_APP_PRIVATE_KEY` in that environment's secrets. The trusted job mints a short-lived token so an App merge triggers the next build.
-4. Set the repository variable `PATCHBAY_AUTO_MERGE` to `true` after testing protection on a disposable repository. The App checks the active rules, then requests a protected merge. It has no admin override. Disable the variable to pause new automatic approvals and queue requests. Remove pending entries separately if needed.
-5. For static hosting, choose **Settings → Pages → Source → GitHub Actions**, restrict the `github-pages` environment to main, and set `PATCHBAY_PAGES=true` as a repository variable. A successful main build uploads the exact tested `dist/web/` tree. The deployment skips superseded commits. Pages has no shared camera service. The [Node host](hosting.md) supports presence and needs its own release integration.
+1. Use `main` as the default branch. In an independent copy, replace the owner on the first rule of [CODEOWNERS](../.github/CODEOWNERS) with the actual reviewer or team with write access. Verify that GitHub recognizes the owner. Authors cannot approve their own PRs, so a second trusted owner is needed for a maintainer's own code contributions.
+2. Enable Actions, squash merging and **Allow auto-merge**. Keep the default workflow token read-only and leave **Allow GitHub Actions to create and approve pull requests** off. Only the trusted merge job requests write access to repository contents. Use GitHub-hosted runners for untrusted PRs. GitHub may still request approval for new forks under the repository's [fork settings](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/approve-runs-from-forks).
+3. Once **Patchbay gate** has run, import [main.ruleset.json](../.github/main.ruleset.json) in **Settings → Rulesets** or use the command below. Check for overlapping rules first. There are no bypass actors. Require a PR, fresh code-owner approvals for owned paths, resolved conversations and a strict up-to-date **Patchbay gate** from GitHub Actions. The universal approval count is zero to allow world-only changes. Force pushes and deletion are blocked.
+4. Choose **Settings → Pages → Source → GitHub Actions**. Restrict the `github-pages` and `patchbay-merge` environments to main. Set the repository variable `PATCHBAY_PAGES=true`. A successful main build uploads the tested `dist/web/` tree and skips superseded revisions. To retry a missed deployment, run **Patchbay → Run workflow** on main. The [Node host](hosting.md) supports live presence separately.
+5. Set the repository variable `PATCHBAY_AUTO_MERGE=true` after verifying the protections. This lets the trusted job request merges automatically. The repository's native auto-merge setting alone does not start a merge. Set the variable to `false` to pause new requests. Handle pending entries separately. The strict setup uses the built-in job token and requires no stored secrets.
 
 ```sh
 gh api --method POST repos/OWNER/REPO/rulesets --input .github/main.ruleset.json
 ```
 
-GitHub [merge queues](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue) are available for public organization repositories and eligible private Enterprise Cloud organization repositories. When a queue is unavailable, import a copy of the template **without** the `merge_queue` rule and set `strict_required_status_checks_policy` to `true`. Keep all other protections. The App detects [active branch rules](https://docs.github.com/en/rest/repos/rules#get-rules-for-a-branch) and uses a SHA-pinned squash merge for strict checks. If main advances, the agent may need to update the branch and recheck it. A loose check alone is insufficient.
+### Optional organization merge queue
+
+Eligible [organization repositories](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue) may use [queue.ruleset.json](../.github/queue.ruleset.json) instead of the strict template. The queue tests the combined scene with earlier queued changes. Use a dedicated GitHub App restricted to the shared repository with Contents write and Pull requests read, without admin, workflow editing or bypass rights. Set the repository variable `PATCHBAY_APP_CLIENT_ID` and the main-only `patchbay-merge` environment secret `PATCHBAY_APP_PRIVATE_KEY`. The job detects [active branch rules](https://docs.github.com/en/rest/repos/rules#get-rules-for-a-branch) and uses the App to request queue entry. It refuses queue mode with the built-in token.
 
 ## Conflicts, failures and rollback
 
 - Use distinct file IDs and one optional sidecar per layer. The build generates the web index. No contributor edits a shared list of assets. The same physical location can host multiple works.
 - Git stops conflicting edits to the same lines or binary. Preserve both versions until intent is clear. The agent should fetch current main, resolve the change locally, show a revised preview and submit only after approval. A new branch and replacement PR avoid force-pushing over other work.
-- The queue reruns the gate with earlier queued PRs present. Two changes may merge cleanly in Git and still create a duplicate ID or exceed a browser budget together. Fix the failing change, then retest. Keep mixed code and world changes in separate queue batches if the combined diff is rejected.
+- Two changes may merge cleanly in Git and still create a duplicate ID or exceed a browser budget together. Strict checks force the later PR to pass on the new base. An organization queue reruns the gate with the earlier queued PRs present. Fix the failing change, then retest.
 - The gate does not judge art, spatial overlap, licenses, creator consent, or whether a deletion is desirable. Use public discussion, report abuse and keep backups of the repository. To recover a world change, restore its prior files on a new branch and send a normal content PR. For urgent incidents, pause automatic merges and redeploy the last known good revision using the host's recovery procedure.
 - A failed web test blocks a new Pages deployment. The workflow also stores the offline build for 14 days. If a host swaps revisions, retain previous hash-addressed assets long enough for already-open sessions to finish fetching them.
 

@@ -1,8 +1,10 @@
 # Patchbay
 
+[Open Patchbay](https://hankberger.github.io/Patchbay/) · [Contribute with an agent](AGENTS.md) · [Builds and previews](https://github.com/hankberger/Patchbay/actions/workflows/world.yml)
+
 A shared 3D world that starts empty. Its contributors make all the content, including any landscape, sky and landmarks. Each Git revision is a visitable scene. Contributors decide how it grows through pull requests and reviews.
 
-## Open the world
+## Run locally
 
 Use Node.js 24.12 or newer and a WebGL 2 browser. On Windows, double-click [Play.cmd](Play.cmd). From a terminal, run the following in the project folder.
 
@@ -19,7 +21,7 @@ Choose **Copy agent prompt** in the viewer. Paste it into your coding agent alon
 
 Your agent follows [AGENTS.md](AGENTS.md) to write or generate the scene, place it, check the result and show you a before-and-after preview. Approve that version once. The agent pushes the reviewed commit to your fork, opens a PR and reports the result.
 
-The [contributor guide](CONTRIBUTING.md) and [file format](docs/format.md) cover the full workflow. World files live in `world/`. A change may add, move, revise or remove work. With [protected merges](docs/pipeline.md) enabled, any passing world-only PR can merge automatically. Code and workflow changes need human review.
+The [contributor guide](CONTRIBUTING.md) and [file format](docs/format.md) cover the full workflow. World files live in `world/`. A change may add, move, revise or remove work. The [protected merge workflow](docs/pipeline.md) accepts world-only PRs automatically once they pass against current `main`. Code and workflow changes need human review.
 
 ## Explore
 
@@ -31,12 +33,12 @@ The [contributor guide](CONTRIBUTING.md) and [file format](docs/format.md) cover
 | Inspect and isolate work | Click a model or open Layers with L |
 | Frame visible layers, reset to opening view | F, Home |
 | Toggle guides, hide controls, get help | G, H, ? |
-| Meet someone | Click the online count, then **Join view** |
+| Meet someone on a live Node host | Click the online count, then **Join view** |
 | Share a viewpoint | Click the link icon |
 
 ## What persists
 
-Git stores all shared content and history. GitHub Pages can publish the tested web build after a merge. A Node host also shares anonymous camera positions through WebSockets while visitors are connected. Update it from a tested main revision. No viewer account or database is required.
+Git stores all shared content and history. GitHub Pages publishes the tested static site after a merge. For live presence, a Node host also shares anonymous camera positions through WebSockets while visitors are connected. No viewer account or database is required.
 
 The browser uses Three.js and WebGL 2. Community GLB files retain their embedded resources. The build converts supported self-contained USDA text to GLB. The optional static USD export includes geometry and base or vertex colors. See [format limits](docs/format.md).
 
@@ -66,6 +68,6 @@ For screenshots and browser tests, use installed Chrome, Edge or `npx playwright
 
 ## Start a community
 
-Choose licensing and attribution terms with your contributors. Publish main to your own GitHub repository, enable Actions, and configure `PATCHBAY_REPO=owner/repository` on the Node host. Follow [the one-time setup](docs/pipeline.md#one-time-repository-setup) for protected merges, the GitHub App and optional Pages deployment. Without a remote the preview works locally. No repository settings are changed by the starter.
+Choose licensing and attribution terms with your contributors. For an independent world, publish main to your own GitHub repository, enable Actions, and configure `PATCHBAY_REPO=owner/repository` on the Node host. Follow [the one-time setup](docs/pipeline.md#one-time-repository-setup) for protected merges and optional Pages deployment. Without a remote the preview works locally.
 
 See [hosting and review](docs/hosting.md) for Docker, deployment, trust boundaries and the source ZIP. [Third-party notices](docs/notices.md) ship inside offline pages.

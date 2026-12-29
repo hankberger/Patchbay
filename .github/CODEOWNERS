@@ -1,0 +1,9 @@
+# Protect code, workflows, documentation, this file and every new path by default.
+* @hankberger
+
+# Only world data can proceed with the required checks alone.
+/world/*.glb
+/world/*.usda
+/world/*.json
+/world/sky.png
+/world/sky.jpg
