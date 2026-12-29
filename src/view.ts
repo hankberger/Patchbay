@@ -25,7 +25,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { drawGuide } from './guide.ts'
 import { applyPlacement } from './placement.ts'
 import { round } from './world.ts'
-import type { CameraPose, Placement, SceneData, Vec, World } from './world.ts'
+import type { CameraPose, SceneData, Vec, World } from './world.ts'
 
 type Item = { root: Group; clips: AnimationClip[]; mixer: AnimationMixer; playing: number }
 const origin: CameraPose = { eye: [10, 7.2, 14], target: [0, 0, 0] }
@@ -67,7 +67,6 @@ async function model(data: ArrayBuffer) {
   const item: Item = { root, clips: gltf.animations, mixer: new AnimationMixer(gltf.scene), playing: -1 }
   return item
 }
-const localId = ':draft'
 export class WorldView {
   canvas: HTMLCanvasElement
   overlay: HTMLCanvasElement
@@ -82,7 +81,6 @@ export class WorldView {
   dirty = true
   moved: () => void = () => {}
   grid = false
-  draftId = localId
   #raf = 0
   #previous = 0
   #panorama?: Texture
@@ -157,7 +155,7 @@ export class WorldView {
     this.scene.environment = this.#panorama ?? null
     this.scene.environmentIntensity = view.skyIntensity ?? 1
     this.scene.backgroundIntensity = view.skyIntensity ?? 1
-    if (state.layers.length || this.items.has(localId)) this.lights(view)
+    if (state.layers.length) this.lights(view)
     for (const [id, item] of this.items) {
       const prior = previous.layers.find((l) => l.id === id),
         next = state.layers.find((l) => l.id === id)
@@ -193,33 +191,6 @@ export class WorldView {
       const light = new DirectionalLight(0xffffff, key)
       light.position.set(4, 7, 5)
       this.scene.add(light)
-    }
-  }
-  async draft(bytes: ArrayBuffer, spec: Placement) {
-    const item = await model(bytes)
-    this.removeDraft()
-    if (!this.current.layers.length) this.lights(this.current.view)
-    this.items.set(localId, item)
-    applyPlacement(item.root, spec)
-    this.scene.add(item.root)
-    if (item.clips.length && !this.#reduce) this.play(localId, 0)
-    this.frame(localId)
-  }
-  removeDraft() {
-    const old = this.items.get(localId)
-    if (!old) return
-    old.mixer.stopAllAction()
-    old.root.removeFromParent()
-    dispose(old.root)
-    this.items.delete(localId)
-    if (!this.current.layers.length) this.scene.clear()
-    this.draw()
-  }
-  place(spec: Placement) {
-    const draft = this.items.get(localId)
-    if (draft) {
-      applyPlacement(draft.root, spec)
-      this.draw()
     }
   }
   toggle(id: string) {
@@ -287,16 +258,14 @@ export class WorldView {
     if (!id && this.current.view.camera) this.go(this.current.view.camera)
     else this.frame(id)
   }
-  pick(x: number, y: number, includeDraft = true) {
+  pick(x: number, y: number) {
     const r = this.canvas.getBoundingClientRect(),
       ray = new Raycaster()
     ray.setFromCamera(
       new Vector2(((x - r.left) * 2) / r.width - 1, 1 - ((y - r.top) * 2) / r.height),
       this.camera
     )
-    const roots = [...this.items.entries()].filter(
-      ([id, it]) => it.root.visible && (includeDraft || id !== localId)
-    )
+    const roots = [...this.items.entries()].filter(([, item]) => item.root.visible)
     const hit = ray.intersectObjects(
       roots.map(([, it]) => it.root),
       true

@@ -1,10 +1,22 @@
-import { $, button, el, action, actions, row, link, copy, notify, fail, setupIcons, icon } from './dom.ts'
+import {
+  $,
+  button,
+  el,
+  action,
+  actions,
+  row,
+  link,
+  copy,
+  notify,
+  fail,
+  setupIcons,
+  icon,
+  vectorFields,
+} from './dom.ts'
 import { brief, validPose } from './world.ts'
 import type { CameraPose, Vec, Visitor, World } from './world.ts'
 import { WorldView } from './view.ts'
 import { connect } from './live.ts'
-import { openFile, mountDraft, vectorFields } from './draft.ts'
-import type { Draft } from './draft.ts'
 
 async function main() {
   const world = JSON.parse($('data').textContent!) as World
@@ -19,17 +31,11 @@ async function main() {
     selected = '',
     mode = 'after',
     loading = true,
-    placing = false
-  let returnPose: CameraPose | undefined
-  let draft: Draft | undefined,
-    stale = false,
-    userGuides: boolean | undefined,
     clean = false
+  let userGuides: boolean | undefined
   const body = $('body'),
     repo = world.repository
-  const input = $('file') as HTMLInputElement
-  const hasArt = () =>
-    !!(view.current.layers.length || view.current.sky || view.current.view.background || draft)
+  const hasArt = () => !!(view.current.layers.length || view.current.sky || view.current.view.background)
   const poseFromLink = () => {
     const values = new URLSearchParams(location.hash.slice(1)).get('view')?.split(',').map(Number)
     const p = { eye: values?.slice(0, 3), target: values?.slice(3) }
@@ -39,7 +45,7 @@ async function main() {
     const p = view.pose()
     const url = new URL(location.href)
     url.hash = 'view=' + [...p.eye, ...p.target].join(',')
-    return copy(url.href, 'View link copied. Local previews stay private.')
+    return copy(url.href, 'View link copied.')
   }
   const setGuides = (on: boolean) => {
     view.guides(on)
@@ -48,13 +54,11 @@ async function main() {
   const refresh = () => {
     const art = hasArt()
     $('count').textContent = String(view.current.layers.length)
-    $('empty').hidden = art || loading || review || placing
+    $('empty').hidden = art || loading || review
     $('reviewNote').hidden = !review || art || loading
-    $('contribute').hidden = review || !art || !!draft
-    $('draftChip').hidden = !draft || panel === 'draft' || placing
+    $('contribute').hidden = review || !art
     document.body.classList.toggle('art', art)
-    document.body.classList.toggle('placing', placing)
-    setGuides(placing || (userGuides ?? (!art && !review)))
+    setGuides(userGuides ?? (!art && !review))
   }
   const cameras = () => {
     if (panel !== 'people') return
@@ -84,12 +88,7 @@ async function main() {
     $('status').classList.toggle('on', !!id)
     cameras()
   }
-  const broadcast = connect(world, presence, () => {
-    if (!draft) return true
-    stale = true
-    notify('The world changed. Download your local preview before reloading.', 7000)
-    return false
-  })
+  const broadcast = connect(world, presence)
   view.moved = () => {
     const p = view.pose()
     $('coords').replaceChildren(
@@ -99,12 +98,10 @@ async function main() {
         return span
       })
     )
-    if (!draft && !loading) broadcast(p)
+    if (!loading) broadcast(p)
     if (panel === 'contribute') {
       const box = body.querySelector('textarea')
       if (box) box.value = prompt()
-      const proposal = body.querySelector<HTMLAnchorElement>('a[href*="/issues/new"]')
-      if (proposal) proposal.href = proposalLink(p)
     }
   }
   function close() {
@@ -112,7 +109,6 @@ async function main() {
     $('drawer').hidden = true
     body.replaceChildren()
     document.body.classList.remove('drawer')
-    $('draftChip').hidden = !draft || placing
     canvas.focus({ preventScroll: true })
   }
   function begin(name: string, title: string) {
@@ -122,72 +118,35 @@ async function main() {
     $('drawer').hidden = false
     $('drawer').scrollTop = 0
     document.body.classList.add('drawer')
-    $('draftChip').hidden = !draft || panel === 'draft' || placing
     button('close').focus({ preventScroll: true })
   }
   const selectedLayer = () => view.current.layers.find((l) => l.id === selected)
-  function prompt() {
-    const point = draft?.position ?? view.pose().target
-    const info = brief(repo, point, selectedLayer()?.id)
-    if (!draft) return info
-    return (
-      info +
-      ' I have a local GLB preview. Use the files in my downloaded ZIP after I supply them. Position ' +
-      JSON.stringify(draft.position) +
-      ', XYZ degrees ' +
-      JSON.stringify(draft.rotation) +
-      ', uniform scale ' +
-      draft.scale +
-      '.'
-    )
-  }
-  const copyPrompt = () => copy(prompt(), 'Agent prompt copied with the current coordinates.')
-  const openPicker = () => input.click()
-  function proposalLink(pose: CameraPose) {
-    const url = new URL(repo + '/issues/new')
-    url.searchParams.set(
-      'body',
-      'My idea\n\n\n\nReference point (metres, Y up)\n[' +
-        pose.target.join(', ') +
-        ']\n\nCamera\n' +
-        JSON.stringify(pose)
-    )
-    return url.href
-  }
+  const prompt = () => brief(repo, view.pose().target, selectedLayer()?.id)
+  const copyPrompt = () =>
+    copy(prompt(), 'Prompt copied. Paste it into your coding agent and add your idea.')
   function contribute() {
     if (review) return
-    begin('contribute', 'Contribute')
-    const steps = el('ol')
-    for (const step of [
-      'Fork the repository. Start with your own idea, assets or tools.',
-      'Add GLB or USDA files anywhere in world space. You can also change the sky, light or starting view.',
-      'Preview your changes, then open a pull request for community review.',
-    ])
-      steps.append(el('li', step))
-    body.append(steps)
-    if (repo) {
-      body.append(actions(link('Repository', repo), link('Open PRs', repo + '/pulls')))
-      body.append(link('Propose an idea here', proposalLink(view.pose())))
-    }
+    begin('contribute', 'Build with your agent')
     const code = el('textarea')
     code.value = prompt()
     code.readOnly = true
     code.setAttribute('aria-label', 'Agent prompt')
     body.append(
-      el('hr'),
-      el('h3', 'With a coding agent'),
+      el(
+        'p',
+        'Paste this prompt into your coding agent with a description of what you want to build. It includes the point you’re looking at.'
+      ),
       code,
       action('Copy agent prompt', copyPrompt, 'primary', 'terminal'),
-      el('hr'),
-      el('h3', 'With a model'),
-      el('p', 'Drop a GLB onto the viewer to place it locally and download the files for a pull request.'),
-      action('Open GLB', openPicker, undefined, 'upload')
+      el(
+        'p',
+        'Your agent will build the change in your fork and show you a preview. Once you approve, it can open a pull request for community review.'
+      )
     )
-    if (repo) body.append(link('Contribution guide', repo + '/blob/main/CONTRIBUTING.md'))
+    if (repo) body.append(actions(link('Repository', repo), link('Open PRs', repo + '/pulls')))
   }
   function layers() {
     begin('layers', 'Layers')
-    if (draft) body.append(action('Edit local preview', edit, 'primary', 'edit'))
     if (!view.current.layers.length) body.append(el('p', 'No models in this revision.'))
     for (const l of view.current.layers) {
       const b = action(
@@ -230,14 +189,10 @@ async function main() {
           })
         )
     }
-    if (!review && !draft) body.append(action('Contribute', contribute, 'primary', 'plus'))
+    if (!review) body.append(action('Contribute', contribute, 'primary', 'plus'))
     if (repo) body.append(link('Browse source', repo + '/tree/main/world'))
   }
   function inspect(id: string) {
-    if (id === view.draftId) {
-      edit()
-      return
-    }
     selected = id
     const l = selectedLayer(),
       item = view.items.get(id)
@@ -284,10 +239,7 @@ async function main() {
     const list = el('div')
     list.id = 'visitors'
     body.append(
-      el(
-        'p',
-        'While connected, visitors can jump to one another’s camera positions. Local files stay on your device.'
-      ),
+      el('p', 'Jump to another visitor’s viewpoint to explore the world together.'),
       list,
       action('Copy view link', share, undefined, 'link')
     )
@@ -387,80 +339,6 @@ async function main() {
       )
     )
   }
-  function edit() {
-    if (!draft) return
-    begin('draft', 'Local preview')
-    mountDraft(draft, view, {
-      brief: copyPrompt,
-      place: () => {
-        returnPose = view.pose()
-        placing = true
-        view.toggle(view.draftId)
-        if (!view.current.layers.length) {
-          const [x, , z] = returnPose.target
-          view.go({ eye: [x + 9, 10, z + 12], target: [x, 0, z] })
-        }
-        close()
-        refresh()
-        notify('Click a surface or the Y = 0 plane. Esc cancels.', 5500)
-      },
-      discard: () => {
-        draft = undefined
-        view.removeDraft()
-        if (stale) {
-          location.reload()
-          return
-        }
-        close()
-        view.home()
-        refresh()
-      },
-    })
-  }
-  async function loadDraft(file: File) {
-    if (review || loading) return
-    if (draft) {
-      notify('Download or discard your current preview first.')
-      edit()
-      return
-    }
-    loading = true
-    $('busy').textContent = 'Opening local preview…'
-    $('busy').hidden = false
-    refresh()
-    try {
-      draft = await openFile(file, view)
-      selected = ''
-      edit()
-    } catch (e) {
-      notify((e as Error).message, 6500)
-    } finally {
-      loading = false
-      $('busy').hidden = true
-      refresh()
-      if (draft) requestAnimationFrame(() => view.frame(view.draftId))
-    }
-  }
-  input.onchange = () => {
-    const f = input.files?.[0]
-    input.value = ''
-    if (f) void loadDraft(f)
-  }
-  if (!review) {
-    window.addEventListener('dragover', (e) => {
-      e.preventDefault()
-      $('drop').hidden = false
-    })
-    window.addEventListener('dragleave', (e) => {
-      if (!e.relatedTarget) $('drop').hidden = true
-    })
-    window.addEventListener('drop', (e) => {
-      e.preventDefault()
-      $('drop').hidden = true
-      const file = e.dataTransfer?.files?.[0]
-      if (file) void loadDraft(file)
-    })
-  }
   async function switchTo(next: string) {
     if (!review || loading || next === mode) return
     loading = true
@@ -501,8 +379,6 @@ async function main() {
     frame,
     grid,
     brief: copyPrompt,
-    file: openPicker,
-    draft: edit,
     help,
     close,
     share,
@@ -524,12 +400,7 @@ async function main() {
     const btn = (e.target as Element).closest<HTMLButtonElement>('button[data-action]')
     if (!btn || loading) return
     const which = btn.dataset.action!
-    if (placing && !['grid', 'home', 'frame', 'fullscreen'].includes(which)) {
-      placing = false
-      view.toggle(view.draftId)
-      refresh()
-    }
-    if (which === panel && panel !== 'draft') {
+    if (which === panel) {
       close()
       return
     }
@@ -547,21 +418,7 @@ async function main() {
       Math.hypot(start[0] - e.clientX, start[1] - e.clientY) > 5
     )
       return
-    const hit = view.pick(e.clientX, e.clientY, !placing)
-    if (placing && draft) {
-      if (!hit) {
-        notify('Choose a visible surface or point the camera toward the guide plane.')
-        return
-      }
-      draft.position = hit.point
-      view.toggle(view.draftId)
-      placing = false
-      view.place(draft)
-      notify('Position updated.')
-      edit()
-      refresh()
-      return
-    }
+    const hit = view.pick(e.clientX, e.clientY)
     if (hit?.id) inspect(hit.id)
     else {
       selected = ''
@@ -580,14 +437,7 @@ async function main() {
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       if (clean) hideUI()
-      else if (placing) {
-        placing = false
-        view.toggle(view.draftId)
-        if (returnPose) view.go(returnPose)
-        edit()
-        refresh()
-        notify('Placement cancelled.')
-      } else close()
+      else close()
       return
     }
     if (

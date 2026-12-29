@@ -28,7 +28,7 @@ The viewer preserves the embedded transforms, then applies any sidecar's uniform
 }
 ```
 
-It can also contain a plain-text `description` and `license`. See the [metadata schema](layer.schema.json). A change to placement can be made without touching the GLB. For precise positioning, choose a surface in the viewer, read the target coordinates and copy them into the agent prompt.
+It can also contain a plain-text `description` and `license`. See the [metadata schema](layer.schema.json). A change to placement can be made without touching the GLB. Double-click a surface in the viewer to include its coordinates in the next agent prompt.
 
 ## Authoring options
 

@@ -89,7 +89,7 @@ type Gltf = {
   materials?: { pbrMetallicRoughness?: { baseColorFactor?: number[] }; doubleSided?: boolean }[]
 }
 
-// Reject non-embedded content and over-budget geometry on the host and on local file drops.
+// Reject non-embedded content and over-budget geometry before building the viewer.
 export function inspectGLB(data: Uint8Array) {
   if (data.byteLength > limit.glb || data.byteLength < 20) throw new Error('Expected a GLB up to 32 MiB')
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength)

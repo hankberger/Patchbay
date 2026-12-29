@@ -85,17 +85,17 @@ export function brief(repo?: string, point?: Vec, id?: string) {
   return [
     'Work in my fork of ' +
       (repo ?? 'the Patchbay repository') +
-      '. Read AGENTS.md and run npm run world -- list.',
-    'Help me contribute my idea to the shared world. Ask about my intent and preferred public credit if needed. Let my idea set the style and scope.',
+      '. Read AGENTS.md, then inspect the scene with npm run world -- list.',
+    'Build my idea for the shared world. If I haven’t described it yet, ask me what I want to create. Let my idea set the style and scope.',
     point
       ? 'The point I was looking at is [' +
         point.map(round).join(', ') +
         '] in world metres, Y up. You can build anywhere.'
       : '',
     id ? 'The selected layer ID is ' + id + '.' : '',
-    'Use my choice of tools. You can author self-contained GLB or USDA layers, adjust placement, or propose shared environment changes in world/. Inspect nearby work and preserve existing credits.',
-    'Run npm run check and npm run world -- preview. Show me the before and after and prepare a PR against main. Only publish with my approval.',
+    'Inspect nearby work and preserve existing credits. Write the scene in USDA or generate a GLB with code using scripts/author.ts. Handle placement and any requested environment changes. Keep the PR limited to world/.',
+    'Validate with npm run check and npm run world -- preview. Show me the before and after, then prepare a PR against main. Only publish with my approval.',
   ]
     .filter(Boolean)
-    .join(' ')
+    .join('\n')
 }

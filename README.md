@@ -15,9 +15,9 @@ Visit [127.0.0.1:4173](http://127.0.0.1:4173/). The untouched repository opens w
 
 ## Make the first contribution
 
-- **With a coding agent**, copy the prompt from the viewer and paste it into your fork alongside your idea. The agent can write a text USD layer, use a local generator, or work with your existing assets. See [AGENTS.md](AGENTS.md).
-- **With a model**, drop a self-contained GLB into the viewer. Position and inspect it locally, then download the files for a PR. The preview stays on your device.
-- **With an idea**, use **How to contribute** to open a proposal on the configured GitHub repository. Invite others to collaborate. The form includes the point you were looking at.
+Choose **Copy agent prompt** in the viewer. Paste it into your coding agent alongside your idea. The prompt carries the current coordinates and selected layer, if any. You can also get the prompt from the terminal with `npm run world -- brief`.
+
+Your agent follows [AGENTS.md](AGENTS.md) to write or generate the scene, place it, check the result and show you a before-and-after preview. When you approve, the agent can open a pull request for community review.
 
 The [contributor guide](CONTRIBUTING.md) and [file format](docs/format.md) cover the full workflow. World files live in `world/`. They can span any number of layers within the browser budget. A change may add, move, revise or remove work. The community reviews the effect on the whole scene.
 
@@ -36,7 +36,7 @@ The [contributor guide](CONTRIBUTING.md) and [file format](docs/format.md) cover
 
 ## What persists
 
-Git stores all shared content and its history. Merge a change and redeploy main to update the public world. The Node host shares anonymous camera positions through WebSockets while visitors are connected. No account or database is required. Local drafts disappear on reload unless saved.
+Git stores all shared content and its history. Merge a change and redeploy main to update the public world. The Node host shares anonymous camera positions through WebSockets while visitors are connected. No account or database is required.
 
 The browser uses Three.js and WebGL 2. Community GLB files retain their embedded resources. The build converts supported self-contained USDA text to GLB. The optional static USD export includes geometry and base or vertex colors. See [format limits](docs/format.md).
 
@@ -55,7 +55,7 @@ The browser uses Three.js and WebGL 2. Community GLB files retain their embedded
 | `npm run build` | Produce a self-contained offline viewer at `dist/index.html` |
 | `npm run export:usd` | Write `dist/usd/Patchbay.usda` and referenced mesh layers |
 | `npm run verify` | Run type checking, validation, tests and offline build |
-| `npm run test:browser` | Verify the two-visitor, private preview, review and mobile workflows |
+| `npm run test:browser` | Verify agent prompts, shared camera views, mobile controls and PR review |
 
 For screenshots and browser tests, use installed Chrome, Edge or `npx playwright install chromium`. Automated tests create temporary geometry in isolated workspaces. They never add content to the shared world.
 

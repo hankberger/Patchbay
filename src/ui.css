@@ -53,9 +53,6 @@ body {
 #guide {
   pointer-events: none;
 }
-.placing #space {
-  cursor: crosshair;
-}
 button,
 a,
 input,
@@ -331,7 +328,6 @@ h1 {
   letter-spacing: -0.01em;
 }
 #empty .actions {
-  gap: 10px;
   justify-content: center;
 }
 #empty .actions button {
@@ -341,19 +337,6 @@ h1 {
 }
 #empty .subtle {
   margin-top: 10px;
-}
-#drop {
-  position: absolute;
-  inset: 12px;
-  background: #151618ed;
-  border: 1px dashed #cdced1;
-  color: white;
-  display: grid;
-  place-items: center;
-  text-align: center;
-  font-size: 20px;
-  pointer-events: none;
-  z-index: 6;
 }
 .status,
 #failure,
@@ -435,25 +418,16 @@ h3 {
   gap: 16px;
   grid-template-columns: minmax(0, 1fr);
 }
-#body p,
-#body li {
+#body p {
   font-size: 13px;
   color: #c5c6c9;
   line-height: 1.6;
 }
 #body p,
 #body small,
-#body h3,
-#body li {
+#body h3 {
   user-select: text;
   overflow-wrap: anywhere;
-}
-#body ol {
-  padding-left: 17px;
-  margin: 0;
-}
-#body li + li {
-  margin-top: 10px;
 }
 #body .actions {
   flex-wrap: wrap;
@@ -500,13 +474,6 @@ h3 {
   font-size: 12px;
   color: #c6c7ca;
 }
-#body label > span {
-  display: block;
-}
-#body label:has(input[type='checkbox']) {
-  display: flex;
-  align-items: center;
-}
 #body input,
 #body textarea,
 #body select {
@@ -522,7 +489,7 @@ h3 {
 #body textarea {
   resize: vertical;
   font: 12px/1.5 var(--mono);
-  height: 132px;
+  height: clamp(140px, 26vh, 220px);
 }
 #body input[type='number'] {
   font: 12px var(--mono);
@@ -557,15 +524,6 @@ h3 {
   border: 0;
   border-top: 1px solid var(--border);
 }
-#body .error {
-  color: #ffc1bb;
-}
-#draftChip {
-  position: absolute;
-  top: calc(var(--top) + 57px);
-  left: var(--edge);
-  z-index: 2;
-}
 body.art header > div:not(#review),
 body.art footer > div:not(.tools) {
   background: #191a1cdf;
@@ -579,7 +537,7 @@ body.art .word {
 body.art #contribute {
   min-height: 33px;
 }
-body.clean :is(header, footer, #empty, #reviewNote, #draftChip, #drawer, #guide) {
+body.clean :is(header, footer, #empty, #reviewNote, #drawer, #guide) {
   display: none !important;
 }
 @media (min-width: 901px) {
@@ -647,9 +605,6 @@ body.clean :is(header, footer, #empty, #reviewNote, #draftChip, #drawer, #guide)
     font-size: 14px;
     margin-top: 13px;
     margin-bottom: 19px;
-  }
-  #empty .actions {
-    gap: 7px;
   }
   #empty .actions button {
     font-size: 13px;
@@ -745,9 +700,6 @@ body.clean :is(header, footer, #empty, #reviewNote, #draftChip, #drawer, #guide)
   body.art header #status {
     font-size: 0;
     gap: 0;
-  }
-  #draftChip {
-    top: calc(var(--top) + 52px);
   }
   #body input,
   #body input[type='number'] {

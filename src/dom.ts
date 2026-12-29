@@ -1,3 +1,6 @@
+import { validVec } from './world.ts'
+import type { Vec } from './world.ts'
+
 export function $(id: string) {
   return document.getElementById(id)!
 }
@@ -12,7 +15,6 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string,
 }
 const icons = {
   terminal: 'M4 5l7 7-7 7M13 19h7',
-  upload: 'M5 13H3v7h18v-7h-2M12 15V3M7 8l5-5 5 5',
   plus: 'M5 12h14M12 5v14',
   x: 'M5 5l14 14M5 19L19 5',
   next: 'M9 5l7 7-7 7',
@@ -26,10 +28,8 @@ const icons = {
   frame: 'M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M8 8h8v8H8z',
   expand: 'M4 10V4h6m4 0h6v6m0 4v6h-6M4 14v6h6',
   help: 'M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0M9.2 9a2.8 2.8 0 1 1 4.5 2.3Q12 12.5 12 14m0 3v.2',
-  edit: 'M4 16L17 3l4 4L8 20l-5 1zM14 6l4 4',
   visible: 'M2 12q10-16 20 0-10 16-20 0zM15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0',
   hidden: 'M3 3l18 18M9 5q7-2 13 7l-3 4M5 8l-3 4q6 9 14 7M10 10a3 3 0 0 0 4 4',
-  copy: 'M8 8h13v13H8zM5 16H3V3h13v2',
 }
 export function icon(name: keyof typeof icons) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
@@ -103,4 +103,27 @@ export function fail(e: unknown) {
   $('failure').textContent = e instanceof Error ? e.message : String(e)
   $('failure').hidden = false
   document.body.dataset.ready = 'error'
+}
+
+export function vectorFields(name: string, value: Vec, change: (v: Vec) => void) {
+  const wrap = el('div', undefined, 'vector')
+  const controls = ['X', 'Y', 'Z'].map((axis, i) => {
+    const label = el('label', axis)
+    const input = el('input')
+    input.type = 'number'
+    input.step = 'any'
+    input.min = '-10000000'
+    input.max = '10000000'
+    input.required = true
+    input.setAttribute('aria-label', name + ' ' + axis)
+    input.value = String(value[i])
+    input.oninput = () => {
+      const v = controls.map((c) => c.valueAsNumber)
+      if (validVec(v)) change(v)
+    }
+    label.append(input)
+    wrap.append(label)
+    return input
+  })
+  return wrap
 }

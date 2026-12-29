@@ -16,7 +16,7 @@ Use any tool suited to the request. For content PRs, publish the resulting data 
 
 - For text, write a self-contained `world/<id>.usda`. Test the browser interpretation. The viewer implements a subset of USD.
 - For authored models, use a self-contained `world/<id>.glb`. For a local, geometry-based generator, create an ignored script in `tmp/`, import Three.js and `writeGLB` from `../scripts/author.ts`, then run it from the project root. That helper accepts an Object3D and optional animation clips. Keep private generator scripts out of the content PR.
-- For a visitor's downloaded ZIP, inspect the paths and copy the intended model and sidecar to `world/`. Avoid overwriting existing IDs by accident.
+- Handle scene generation, placement, previews and PR preparation in the checkout. The viewer supplies context for the prompt and displays the result. If the contributor supplies an existing asset, work with it directly in the project.
 - Sidecars, camera, lighting and panorama are optional. Do not add defaults to populate the scene. Use plain attribution text and never include private contact information.
 - Significant changes to shared surroundings or another author's work deserve a clear explanation. A person reviewing the PR decides whether the change belongs. Only publish materials the contributor has rights to share.
 

@@ -1,9 +1,5 @@
 import type { CameraPose, Visitor, World } from './world.ts'
-export function connect(
-  world: World,
-  onChange: (people: Visitor[], me: number) => void,
-  shouldReload: () => boolean
-) {
+export function connect(world: World, onChange: (people: Visitor[], me: number) => void) {
   let socket: WebSocket | undefined,
     id = 0,
     pose: CameraPose | undefined,
@@ -21,7 +17,7 @@ export function connect(
     socket.onmessage = (ev) => {
       const msg = JSON.parse(ev.data)
       if (msg.type === 'reload' || (msg.type === 'hello' && msg.version !== world.scene.version)) {
-        if (shouldReload()) location.reload()
+        location.reload()
         return
       }
       if (msg.type === 'hello') {

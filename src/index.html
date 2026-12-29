@@ -13,16 +13,14 @@
     <canvas id="guide" aria-hidden="true" hidden></canvas>
     <div id="empty" hidden>
       <h1>Empty world</h1>
-      <p>Add the first layer with a coding agent or your own model.</p>
+      <p>Tell your coding agent what to build here.</p>
       <div class="actions">
         <button class="primary" data-action="brief"><i data-icon="terminal"></i>Copy agent prompt</button>
-        <button data-action="file"><i data-icon="upload"></i>Open GLB</button>
       </div>
       <button class="subtle" data-action="contribute">How to contribute <i data-icon="next"></i></button>
     </div>
     <div id="reviewNote" class="status" hidden>Empty world</div>
     <div id="busy" class="status" role="status">Opening world…</div>
-    <div id="drop" hidden>Drop a GLB to preview it locally</div>
   </main>
 
   <header>
@@ -57,7 +55,6 @@
       <button class="quiet" data-action="help" title="Controls and help (?)" aria-label="Controls and help"><i data-icon="help"></i></button>
     </div>
   </footer>
-  <button class="primary" data-action="draft" id="draftChip" hidden><i data-icon="edit"></i>Local preview</button>
   <aside id="drawer" aria-labelledby="heading" hidden>
     <div class="panelTop">
       <h2 id="heading"></h2>
@@ -67,7 +64,6 @@
   </aside>
   <div id="toast" role="status" hidden></div>
   <div id="failure" role="alert" hidden></div>
-  <input id="file" type="file" accept=".glb,model/gltf-binary" hidden>
   <script type="application/json" id="data"><!-- WORLD DATA --></script>
   <script>/* BUNDLE JS */</script>
   <noscript>Enable JavaScript and WebGL 2 to open Patchbay.</noscript>

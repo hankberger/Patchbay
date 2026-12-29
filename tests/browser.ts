@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { mkdirSync, readFileSync } from 'node:fs'
-import { unzipSync } from 'fflate'
+import { mkdirSync } from 'node:fs'
 import type { Page } from 'playwright'
 import { browser, ready } from '../scripts/snapshot.ts'
 import { scratch } from './temp.ts'
@@ -60,31 +59,25 @@ const act = (p: Page, key: string) =>
     .locator('[data-action="' + key + '"]')
     .first()
     .click()
-async function upload(p: Page) {
-  await p
-    .locator('#file')
-    .setInputFiles({ name: 'local-test.glb', mimeType: 'model/gltf-binary', buffer: file })
-  await p.locator('input[aria-label="Position X"]').waitFor()
-  await ready(p)
+async function expectViewerOnly(page: Page) {
+  assert.equal(await page.locator('input[type=file], [data-action=file], #draftChip, #drop').count(), 0)
+  assert.equal(
+    await page.getByRole('button', { name: /open glb|pick point|download pr files/i }).count(),
+    0
+  )
+  assert.equal(await page.locator('a[href*="/issues/new"]').count(), 0)
 }
-async function saveDraft(a: Page) {
-  await a.getByLabel('Layer ID').fill('draft-test')
-  await a.getByLabel('Credit (optional)').fill('test credit')
-  await a.getByLabel('Position X').fill('34.5')
-  await a.getByLabel('Position Y').fill('-32')
-  await a.getByLabel('Rotation Y').fill('25')
-  await a.getByLabel('Scale', { exact: true }).fill('2.25')
-  await a.getByRole('button', { name: 'Frame model' }).click()
-  const download = a.waitForEvent('download')
-  await a.getByText('Download PR files', { exact: true }).click()
-  const files = unzipSync(readFileSync(await (await download).path()))
-  assert.deepEqual(Object.keys(files).sort(), ['world/draft-test.glb', 'world/draft-test.json'])
-  assert.deepEqual(Buffer.from(files['world/draft-test.glb']), file)
-  const built = await compile(new Map(Object.entries(files).map(([k, v]) => [k.slice(6), Buffer.from(v)])))
-  assert.deepEqual(built.scene.layers[0].position?.slice(0, 2), [34.5, -32])
-  assert.equal(built.scene.layers[0].rotation?.[1], 25)
-  assert.equal(built.scene.layers[0].scale, 2.25)
-  assert.deepEqual(built.scene.layers[0].credits, ['test credit'])
+async function checkBrief(page: Page, reference: string) {
+  const prompt = page.getByLabel('Agent prompt', { exact: true })
+  const value = await prompt.inputValue()
+  assert.ok(value.includes(reference))
+  assert.match(value, /AGENTS\.md/)
+  assert.match(value, /npm run world -- preview/)
+  assert.match(value, /scripts\/author\.ts/)
+  assert.match(value, /PR against main/)
+  assert.ok(await prompt.evaluate((el) => (el as HTMLTextAreaElement).readOnly))
+  await expectViewerOnly(page)
+  return value
 }
 try {
   const a = await engine.newPage({
@@ -102,6 +95,9 @@ try {
   assert.equal(await a.locator('#count').innerText(), '0')
   assert.ok(await a.locator('#empty').isVisible())
   assert.ok(await a.locator('#guide').isVisible())
+  await expectViewerOnly(a)
+  assert.deepEqual(await a.locator('#empty .actions button').allTextContents(), ['Copy agent prompt'])
+  await shot(a, 'empty')
   await a.keyboard.press('g')
   assert.ok(!(await a.locator('#guide').isVisible()))
   await act(a, 'grid')
@@ -113,10 +109,14 @@ try {
   await act(a, 'brief')
   await a.waitForFunction(async () => (await navigator.clipboard.readText()).includes('[156, -4, 0]'))
   await act(a, 'contribute')
-  const proposal = new URL((await a.getByText('Propose an idea here').getAttribute('href'))!)
-  assert.equal(proposal.origin, 'https://github.com')
-  assert.equal(proposal.pathname, '/' + process.env.PATCHBAY_REPO + '/issues/new')
-  assert.match(proposal.searchParams.get('body')!, /156, -4, 0/)
+  const prompt = await checkBrief(a, '[156, -4, 0]')
+  const clipboard = await a.evaluate(() => navigator.clipboard.readText())
+  assert.equal(clipboard.replaceAll('\r\n', '\n'), prompt)
+  assert.equal(
+    await a.getByRole('link', { name: 'Repository' }).getAttribute('href'),
+    'https://github.com/' + process.env.PATCHBAY_REPO
+  )
+  await shot(a, 'agent')
   await act(a, 'close')
   await act(a, 'share')
   await a.waitForFunction(async () => (await navigator.clipboard.readText()).includes('#view='))
@@ -129,33 +129,6 @@ try {
   await b.goto(shared)
   await text(b, '#coords', 'X156Y-4Z0')
   console.log('Empty world, guides, coordinate prompt, live presence and shared camera verified.')
-  const requests: string[] = []
-  a.on('request', (r) => {
-    requests.push(r.url())
-  })
-  await upload(a)
-  await shot(a, 'draft')
-  await saveDraft(a)
-  console.log(
-    'Local protocols',
-    requests.map((url) => new URL(url).protocol)
-  )
-  assert.deepEqual(
-    requests.filter((url) => !url.startsWith('blob:')),
-    []
-  )
-  assert.equal(await b.locator('#count').innerText(), '0')
-  await a.getByText('Pick point').click()
-  await a.mouse.click(600, 575)
-  assert.ok(await a.locator('#drawer').isVisible())
-  await a.getByText('Discard preview').click()
-  assert.ok(await a.locator('#empty').isVisible())
-  await a
-    .locator('#file')
-    .setInputFiles({ name: 'bad.glb', mimeType: 'model/gltf-binary', buffer: Buffer.alloc(15) })
-  await a.locator('#toast').filter({ hasText: 'Expected' }).waitFor()
-  assert.ok(await a.locator('#empty').isVisible())
-  console.log('Private textured GLB preview, placement, validated ZIP, discard and invalid input verified.')
   await b.close()
   const newPage = await content(world)
   const loaded = a.waitForEvent('load')
@@ -164,9 +137,26 @@ try {
   await ready(a)
   await text(a, '#count', '2')
   assert.equal(await a.locator('#guide').isVisible(), false)
+  await a.locator('#contribute').click()
+  await checkBrief(a, 'world metres')
+  await act(a, 'close')
   await act(a, 'layers')
   await a.getByText('test layer', { exact: true }).click()
   await a.getByText('Co-author').waitFor()
+  await expectViewerOnly(a)
+  await a.locator('#drawer').getByRole('button', { name: 'Copy agent prompt' }).click()
+  await a.waitForFunction(async () =>
+    (await navigator.clipboard.readText()).includes('selected layer ID is test.')
+  )
+  const layerPrompt = await a.evaluate(() => navigator.clipboard.readText())
+  // The animated layer moves along Y. Its framed target can differ from its placement.
+  await act(a, 'share')
+  await a.waitForFunction(async () => (await navigator.clipboard.readText()).includes('#view='))
+  const viewLink = new URL(await a.evaluate(() => navigator.clipboard.readText()))
+  const [x, y, z] = new URLSearchParams(viewLink.hash.slice(1)).get('view')!.split(',').slice(3).map(Number)
+  assert.ok(x === 100 && y >= 2 && y <= 2.1 && z === -59)
+  assert.ok(layerPrompt.includes('[' + [x, y, z].join(', ') + ']'))
+  assert.doesNotMatch(layerPrompt, /Co-author|test layer/)
   await a.getByLabel('Animation').selectOption('-1')
   await a.getByLabel('Animation').selectOption('0')
   await a.getByText('Frame', { exact: true }).click()
@@ -189,6 +179,8 @@ try {
   await offline.goto(pathToFileURL(join(dir, 'index.html')).href)
   await ready(offline)
   await text(offline, '#count', '1')
+  await expectViewerOnly(offline)
+  assert.equal(await offline.getByRole('button', { name: 'Copy agent prompt' }).count(), 0)
   await shot(offline, 'after')
   const camera = await offline.locator('#coords').innerText()
   await act(offline, 'before')
@@ -213,15 +205,15 @@ try {
   await mobile.context().setOffline(true)
   await mobile.setContent(render(html, { scene, host: 'offline', files: embed(files) }))
   await ready(mobile)
+  await expectViewerOnly(mobile)
+  await shot(mobile, 'mobile-empty')
   await mobile.getByText('How to contribute').tap()
-  await mobile.getByLabel('Agent prompt').waitFor()
+  await checkBrief(mobile, '[0, 0, 0]')
+  await shot(mobile, 'mobile-agent')
   await mobile.getByLabel('Close', { exact: true }).tap()
-  await upload(mobile)
-  await shot(mobile, 'mobile-draft')
-  await mobile.getByText('Discard preview').tap()
-  await mobile.locator('#empty').waitFor()
+  assert.ok(await mobile.getByRole('button', { name: 'Copy agent prompt' }).isVisible())
   await mobile.close()
-  console.log('Offline before/after review, identical camera, no socket and mobile preview verified.')
+  console.log('Offline PR review, identical camera, no socket and mobile agent prompt verified.')
   assert.deepEqual(errors, [])
 } finally {
   await engine.close()

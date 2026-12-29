@@ -14,11 +14,11 @@ npm start
 
 The last command starts the live server. If you already have a Git checkout, skip the bundle and use that checkout. You can also use the extracted ZIP directly for local work. The standalone `dist/index.html` needs no Node installation.
 
-Before going public, agree on rights for the code and contributed art, credit, who can review and merge, and how people can raise concerns. This starter does not grant a license for new contributions. Create a repository on GitHub with main as the default branch, connect that repository as origin, then push main. Enable Issues for proposals and Actions for PR previews. Protect main and give trusted community members review access. No repository is created automatically.
+Before going public, agree on rights for the code and contributed art, credit, who can review and merge, and how people can raise concerns. This starter does not grant a license for new contributions. Create a repository on GitHub with main as the default branch, connect that repository as origin, then push main. Enable Actions for PR previews. Protect main and give trusted community members review access. No repository is created automatically.
 
 ## Host the shared world
 
-Run one Node instance with `npm ci --omit=dev --ignore-scripts` and `npm start`. Set `PATCHBAY_REPO` before starting for project links, GitHub issues and agent prompts. Serve from the origin root with HTTPS and WebSocket upgrades for `/live`. Preserve the HTTP Host header. Give the proxy a socket timeout above 20 seconds. Keep development watch mode local. Apply traffic limits appropriate to your host.
+Run one Node instance with `npm ci --omit=dev --ignore-scripts` and `npm start`. Set `PATCHBAY_REPO` before starting for project links and agent prompts. Serve from the origin root with HTTPS and WebSocket upgrades for `/live`. Preserve the HTTP Host header. Give the proxy a socket timeout above 20 seconds. Keep development watch mode local. Apply traffic limits appropriate to your host.
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
@@ -42,7 +42,7 @@ The port is published on loopback. Set `PATCHBAY_PORT` to change the host port i
 
 ### Offline distribution
 
-Run `npm run build` and publish `dist/index.html` on a static host or open the file directly. The offline viewer embeds the available models, permits private GLB previews and has no shared visitors. It includes the repository link configured at build time. Rebuild on each accepted change.
+Run `npm run build` and publish `dist/index.html` on a static host or open the file directly. The offline viewer embeds the available models and supports copying agent prompts without a live server. It has no shared visitors. It includes the repository link configured at build time. Rebuild on each accepted change.
 
 ## Review together
 
