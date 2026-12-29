@@ -73,16 +73,29 @@ The default viewer uses neutral illumination for inspection, with ambient 1.65 a
 
 ## Browser budget
 
-The starter loads the whole revision on one page. These limits apply to resources and numeric precision. They can be revisited as the community develops the renderer.
+Each layer becomes one independently loadable GLB. A file may contain multiple objects. Choose boundaries that make sense for editing and viewing. Separate distant geometry and keep objects commonly seen together in the same layer. Avoid cutting a binary file into arbitrary byte ranges.
+
+The compiler generates world-space bounding boxes, accounting for nested transforms and placement. The web viewer loads static layers that intersect the camera frustum, releases them when they leave it and requests them again as needed. Four layers can load concurrently. Repeated placements share a download within a loading batch. The Node server serves content hashes with immutable cache headers. Lights, animation, skinning, morph targets, instancing and uncertain bounds stay resident. Offline and PR comparison pages embed all content.
 
 | Resource | Limit |
 | --- | --- |
-| Individual GLB or converted GLB | 32 MiB |
+| Individual GLB or converted GLB | 4 MiB |
 | USDA text | 4 MiB |
 | Placement or view JSON | 16 KiB |
-| Panorama | 16 MiB |
+| Panorama | 4 MiB |
+| Layers | 256 |
 | Source and compiled world | 96 MiB each |
-| Active scene | 2 million triangles, 4 million vertices, 2,500 primitive draws, 32 lights |
+| Full scene | 2 million triangles, 4 million vertices, 2,500 primitive draws, 32 lights |
 | Image dimensions | 8,192 pixels per edge, 16,777,216 pixels per image, 67,108,864 pixels total |
 
-Use `npm run check` to validate the working scene. If a PR reaches a shared limit, discuss optimization, partitioning or a budget change with the community. Static USD export writes each converted layer's triangle mesh positions and base or vertex colors. It omits textures, animation, camera, lights and panorama. Keep `dist/usd/layers/` next to `Patchbay.usda`.
+### Opening view
+
+The starting budget is **12 MiB in at most 32 distinct asset requests**, including the panorama, plus at most 500,000 triangles, 1 million vertices, 600 primitive draws, 12 lights and 16,777,216 decoded image pixels. The viewer HTML and JavaScript are separate from the asset budget. This is a starting policy for Patchbay. Test on real devices as the world grows.
+
+With no shared camera, Home frames all layers, so every layer counts. An authored camera is tested at a 21∶9 aspect ratio with a fixed vertical field of view. The web smoke check also measures the real desktop and phone requests. Reusing a file saves transfer bytes, but each visible placement still counts toward drawing and decoding costs. The reported draw count is a primitive estimate. Browser and material passes can add work.
+
+Run `npm run check` to validate the scene. File splitting alone cannot fix a crowded view. Simplify geometry, resize textures, combine compatible materials, or use a deliberate opening camera. There is no reserved land. Panning or framing all layers can expose more than the opening budget, up to the full scene limits. The current viewer has no automatic lower-detail meshes or hard frame-rate guarantee.
+
+### Export
+
+Static USD export writes each converted layer's triangle mesh positions and base or vertex colors. It omits textures, animation, camera, lights and panorama. Keep `dist/usd/layers/` next to `Patchbay.usda`.

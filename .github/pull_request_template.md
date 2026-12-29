@@ -8,8 +8,8 @@
 
 ## Review
 
-- [ ] I ran `npm run check` and opened the before and after views.
+- [ ] I approved the local before and after and the public submission.
 - [ ] I have permission to share the submitted work.
 - [ ] I flagged changes that affect other contributors.
 
-<!-- Link a discussion if there is one. CI attaches a playable world-review artifact. -->
+<!-- CI attaches a playable world-review artifact. Content-only PRs, including removals, can merge automatically after validation. -->

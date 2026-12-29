@@ -5,7 +5,9 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { compare, review } from '../scripts/revision.ts'
-import { json, trianglePair, triangleUSD } from './fixtures.ts'
+import { json, trianglePair, triangleUSD, repack } from './fixtures.ts'
+import { inspectGLB } from '../src/glb.ts'
+import { approved, contribution, previewId } from '../scripts/contribute.ts'
 import { workspace } from './temp.ts'
 
 function fixture(t: TestContext) {
@@ -106,4 +108,62 @@ test('candidate content cannot mix changes to the engine, files outside world, s
   assert.throws(() => compare(path, 'HEAD', base), /ancestor/)
   assert.throws(() => compare(path, base, base), /No world changes/)
   assert.throws(() => compare(path, '--help', 'HEAD'), /resolve Git revision/)
+})
+
+test('the combined queue candidate fails when two individually valid changes exhaust one view', async (t) => {
+  const { path, git, write, base, add } = fixture(t)
+  const output = workspace(t)
+  const model = inspectGLB(await trianglePair())
+  const nodes = Array.from({ length: 301 }, () => ({ mesh: 0 }))
+  const layer = repack({ ...model.json, nodes, scenes: [{ nodes: nodes.map((_, i) => i) }] }, model.binary)
+  git('switch', '-qc', 'first')
+  write('world/first.glb', layer)
+  assert.equal((await review(path, base, add(), output)).after.opening.draws, 301)
+  git('switch', '-qc', 'second', 'main')
+  write('world/second.glb', layer)
+  assert.equal((await review(path, base, add(), output)).after.opening.draws, 301)
+  git('merge', '--no-ff', '-qm', 'queued together', 'first')
+  await assert.rejects(review(path, base, 'HEAD', output), /Opening view exceeds draws \(602 > 600\)/)
+})
+
+test('different files with a competing layer ID fail even when Git can merge them', async (t) => {
+  const { path, write, add, base } = fixture(t)
+  write('world/both.glb', await trianglePair())
+  write('world/both.usda', triangleUSD)
+  await assert.rejects(review(path, base, add(), join(path, 'preview')), /unique ID/)
+})
+
+test('approval fingerprint binds the public commit, fork, upstream, text and rendered files', async (t) => {
+  const { path, write, git, add, base } = fixture(t)
+  git('switch', '-qc', 'my-change')
+  git('remote', 'add', 'origin', 'git@github.com:maker/fork.git')
+  git('remote', 'add', 'upstream', 'https://github.com/community/world.git')
+  git('update-ref', 'refs/remotes/upstream/main', base)
+  write('world/new.glb', await trianglePair())
+  const head = add()
+  const draft = { ...contribution(path), title: 'My title', body: 'My credits' }
+  const folder = join(path, 'preview')
+  mkdirSync(folder)
+  const save = (body: string) => write('preview/submission.json', json({ ...draft, body }))
+  save(draft.body)
+  for (const f of ['before.png', 'after.png', 'report.json', 'index.html'])
+    write('preview/' + f, Buffer.from(f))
+  const id = previewId(folder, draft)
+  assert.throws(() => approved(path, folder), /explicit user approval/)
+  assert.equal(approved(path, folder, id).head, head)
+  assert.equal(approved(path, folder, id).destination.fork, 'maker/fork')
+  save('Changed after preview')
+  assert.throws(() => approved(path, folder, id), /changed/)
+  save(draft.body)
+  git('remote', 'set-url', 'origin', 'https://github.com/other/world.git')
+  assert.throws(() => approved(path, folder, id), /changed/)
+  git('remote', 'set-url', 'origin', 'git@github.com:maker/fork.git')
+  write('preview/after.png', Buffer.from('another preview'))
+  assert.throws(() => approved(path, folder, id), /changed/)
+  write('preview/after.png', Buffer.from('after.png'))
+  write('world/new.json', json({ credits: ['new'] }))
+  assert.throws(() => approved(path, folder, id), /clean checkout/)
+  git('add', 'world/new.json')
+  git('commit', '--amend', '-qm', 'Different revision')
+  assert.throws(() => approved(path, folder, id), /changed/)
 })

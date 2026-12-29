@@ -10,6 +10,8 @@ import type { Source } from '../scripts/assets.ts'
 import { render, shell, embed } from '../scripts/bundle.ts'
 import { serve } from '../scripts/server.ts'
 import { preview } from '../scripts/revision.ts'
+import { writeWeb } from '../scripts/web.ts'
+import { checkWeb } from '../scripts/check-web.ts'
 import { trianglePair, triangleUSD, json, png } from './fixtures.ts'
 
 const temp = scratch()
@@ -75,6 +77,8 @@ async function checkBrief(page: Page, reference: string) {
   assert.match(value, /npm run world -- preview/)
   assert.match(value, /scripts\/author\.ts/)
   assert.match(value, /PR against main/)
+  assert.match(value, /contribute -- prepare/)
+  assert.match(value, /submit --approved/)
   assert.ok(await prompt.evaluate((el) => (el as HTMLTextAreaElement).readOnly))
   await expectViewerOnly(page)
   return value
@@ -167,6 +171,50 @@ try {
   assert.equal((await fetch(url, { method: 'POST' })).status, 405)
   await a.close()
   console.log('Live refresh, panorama, GLB, USDA, credits and animation controls verified.')
+  const station = await trianglePair(true)
+  const streamed = await compile(
+    new Map([
+      ['front.glb', station],
+      ['second.glb', station],
+      ['second.json', json({ position: [2, 0, 0] })],
+      ['distant.usda', triangleUSD],
+      ['distant.json', json({ position: [200, 0, 0], title: 'Distant layer' })],
+      ['view.json', json({ camera: { eye: [0, 0, 8], target: [0, 0, 0] } })],
+    ])
+  )
+  assert.equal(streamed.opening.requests, 1)
+  assert.equal(streamed.opening.draws, 2)
+  const webDir = join(temp.path, 'web')
+  await writeWeb(streamed, webDir)
+  await checkWeb(webDir)
+  const client = await engine.newPage({ viewport: { width: 1080, height: 720 } })
+  instrument(client)
+  const transfers: string[] = []
+  client.on('request', (req) => {
+    if (req.url().includes('/content/')) transfers.push(req.url())
+  })
+  server.update({
+    version: streamed.scene.version,
+    files: streamed.files,
+    html: render(html, { host: 'live', scene: streamed.scene }),
+  })
+  await client.goto(url)
+  await ready(client)
+  const initialKey = streamed.scene.layers.find((l) => l.id === 'front')!.file
+  const otherKey = streamed.scene.layers.find((l) => l.id === 'distant')!.file
+  assert.deepEqual(transfers, [url + 'content/' + initialKey])
+  assert.match((await fetch(transfers[0])).headers.get('cache-control')!, /immutable/)
+  await act(client, 'layers')
+  await client.getByText('Distant layer', { exact: true }).click()
+  await client.locator('#heading').getByText('Distant layer', { exact: true }).waitFor()
+  assert.deepEqual(transfers, [url + 'content/' + initialKey, url + 'content/' + otherKey])
+  await act(client, 'close')
+  await act(client, 'home')
+  await text(client, '#coords', 'X0Y0Z0')
+  await client.close()
+  console.log(
+    'Chunked builds, one fetch for two placements and deferred loading of a third layer verified.'
+  )
   const dir = join(temp.path, 'preview')
   await preview(dir, empty, asset)
   const offline = await engine.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })

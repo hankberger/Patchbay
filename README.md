@@ -17,9 +17,9 @@ Visit [127.0.0.1:4173](http://127.0.0.1:4173/). The untouched repository opens w
 
 Choose **Copy agent prompt** in the viewer. Paste it into your coding agent alongside your idea. The prompt carries the current coordinates and selected layer, if any. You can also get the prompt from the terminal with `npm run world -- brief`.
 
-Your agent follows [AGENTS.md](AGENTS.md) to write or generate the scene, place it, check the result and show you a before-and-after preview. When you approve, the agent can open a pull request for community review.
+Your agent follows [AGENTS.md](AGENTS.md) to write or generate the scene, place it, check the result and show you a before-and-after preview. Approve that version once. The agent pushes the reviewed commit to your fork, opens a PR and reports the result.
 
-The [contributor guide](CONTRIBUTING.md) and [file format](docs/format.md) cover the full workflow. World files live in `world/`. They can span any number of layers within the browser budget. A change may add, move, revise or remove work. The community reviews the effect on the whole scene.
+The [contributor guide](CONTRIBUTING.md) and [file format](docs/format.md) cover the full workflow. World files live in `world/`. A change may add, move, revise or remove work. With [protected merges](docs/pipeline.md) enabled, any passing world-only PR can merge automatically. Code and workflow changes need human review.
 
 ## Explore
 
@@ -36,7 +36,7 @@ The [contributor guide](CONTRIBUTING.md) and [file format](docs/format.md) cover
 
 ## What persists
 
-Git stores all shared content and its history. Merge a change and redeploy main to update the public world. The Node host shares anonymous camera positions through WebSockets while visitors are connected. No account or database is required.
+Git stores all shared content and history. GitHub Pages can publish the tested web build after a merge. A Node host also shares anonymous camera positions through WebSockets while visitors are connected. Update it from a tested main revision. No viewer account or database is required.
 
 The browser uses Three.js and WebGL 2. Community GLB files retain their embedded resources. The build converts supported self-contained USDA text to GLB. The optional static USD export includes geometry and base or vertex colors. See [format limits](docs/format.md).
 
@@ -50,9 +50,14 @@ The browser uses Three.js and WebGL 2. Community GLB files retain their embedded
 | `npm run world -- add ../work.glb` | Validate and import a local GLB or USDA file |
 | `npm run check` | Validate world files and browser budget |
 | `npm run world -- preview` | Compare working files with main in `dist/preview/index.html` |
+| `npm run contribute -- prepare` | Render a committed change, check its web build and prepare the exact PR for approval |
+| `npm run contribute -- submit --approved <preview-id>` | Push the approved commit and open the PR. Add `--dry-run` for a network-free rehearsal |
 | `npm run world -- photo` | Save a screenshot to `dist/world.png` |
 | `npm run review -- main HEAD --photos` | Review a committed change in `dist/review/` |
 | `npm run build` | Produce a self-contained offline viewer at `dist/index.html` |
+| `npm run build:web` | Package the web viewer and hash-addressed assets in `dist/web/` |
+| `npm run test:web` | Build and test the actual web package in desktop and mobile Chromium viewports |
+| `npm run test:handoff` | Exercise preparation, approval and dry-run submission in a temporary repository |
 | `npm run export:usd` | Write `dist/usd/Patchbay.usda` and referenced mesh layers |
 | `npm run verify` | Run type checking, validation, tests and offline build |
 | `npm run test:browser` | Verify agent prompts, shared camera views, mobile controls and PR review |
@@ -61,6 +66,6 @@ For screenshots and browser tests, use installed Chrome, Edge or `npx playwright
 
 ## Start a community
 
-Choose licensing and attribution terms with your contributors. Publish main to your own GitHub repository, enable Actions, and configure `PATCHBAY_REPO=owner/repository` on the host. Set up review access for the people who will maintain the world. The [workflow](.github/workflows/world.yml) builds a **world-review** artifact for content PRs with an offline viewer, screenshots and a change report.
+Choose licensing and attribution terms with your contributors. Publish main to your own GitHub repository, enable Actions, and configure `PATCHBAY_REPO=owner/repository` on the Node host. Follow [the one-time setup](docs/pipeline.md#one-time-repository-setup) for protected merges, the GitHub App and optional Pages deployment. Without a remote the preview works locally. No repository settings are changed by the starter.
 
 See [hosting and review](docs/hosting.md) for Docker, deployment, trust boundaries and the source ZIP. [Third-party notices](docs/notices.md) ship inside offline pages.

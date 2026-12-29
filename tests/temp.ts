@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os'
 import type { TestContext } from 'node:test'
 
 /** Remove only the unique scratch directory allocated by this invocation. */
-export function scratch() {
-  const root = resolve(tmpdir())
+export function scratch(parent = tmpdir()) {
+  const root = resolve(parent)
   mkdirSync(root, { recursive: true })
   const path = mkdtempSync(join(root, 'patchbay-test-'))
   const cleanup = () => {

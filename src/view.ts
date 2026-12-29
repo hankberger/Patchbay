@@ -25,7 +25,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { drawGuide } from './guide.ts'
 import { applyPlacement } from './placement.ts'
 import { round } from './world.ts'
-import type { CameraPose, SceneData, Vec, World } from './world.ts'
+import type { CameraPose, Layer, SceneData, Vec, World } from './world.ts'
+import { fieldOfView, layerBox, updateClipping, visibleLayers } from './visibility.ts'
 
 type Item = { root: Group; clips: AnimationClip[]; mixer: AnimationMixer; playing: number }
 const origin: CameraPose = { eye: [10, 7.2, 14], target: [0, 0, 0] }
@@ -72,7 +73,7 @@ export class WorldView {
   overlay: HTMLCanvasElement
   renderer: WebGLRenderer
   scene = new Scene()
-  camera = new PerspectiveCamera(46, 1, 0.01, 10000)
+  camera = new PerspectiveCamera(fieldOfView, 1, 0.01, 10000)
   controls: OrbitControls
   items = new Map<string, Item>()
   keys = new Set<string>()
@@ -80,10 +81,17 @@ export class WorldView {
   current: SceneData
   dirty = true
   moved: () => void = () => {}
+  streamError: (error: unknown) => void = console.error
+  hidden = new Set<string>()
   grid = false
   #raf = 0
   #previous = 0
   #panorama?: Texture
+  #streaming = false
+  #lastView = ''
+  #updating?: Promise<void>
+  #refreshNeeded = false
+  #focus?: string
   #reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
   constructor(canvas: HTMLCanvasElement, overlay: HTMLCanvasElement, world: World) {
     this.canvas = canvas
@@ -128,12 +136,13 @@ export class WorldView {
       for (let i = 0; i < data.length; i++) data[i] = raw.charCodeAt(i)
       return data.buffer
     }
-    if (this.world.host !== 'live' || !/^[0-9a-f]{64}$/.test(key)) throw new Error('Missing embedded asset')
-    const res = await fetch('/content/' + key)
+    if (!['live', 'static'].includes(this.world.host) || !/^[0-9a-f]{64}$/.test(key))
+      throw new Error('Missing embedded asset')
+    const res = await fetch('./content/' + key)
     if (!res.ok) throw new Error('Content unavailable. Reload to get the latest version.')
     return res.arrayBuffer()
   }
-  async load(state: SceneData) {
+  async load(state: SceneData, initial?: CameraPose) {
     const previous = this.current
     this.current = state
     const view = state.view
@@ -156,6 +165,7 @@ export class WorldView {
     this.scene.environmentIntensity = view.skyIntensity ?? 1
     this.scene.backgroundIntensity = view.skyIntensity ?? 1
     if (state.layers.length) this.lights(view)
+    this.hidden.clear()
     for (const [id, item] of this.items) {
       const prior = previous.layers.find((l) => l.id === id),
         next = state.layers.find((l) => l.id === id)
@@ -165,11 +175,38 @@ export class WorldView {
         this.items.delete(id)
       }
     }
-    for (const layer of state.layers) {
+    const stream = this.world.host === 'live' || this.world.host === 'static'
+    const pose = initial ?? view.camera
+    if (stream && pose && !this.world.focus) {
+      this.go(pose)
+      await this.#sync(this.#visible())
+    } else if (stream && this.world.focus) {
+      await this.#sync(state.layers.filter((l) => l.resident || l.id === this.world.focus))
+    } else await this.#sync(state.layers)
+    this.#streaming = stream
+    this.draw()
+  }
+  #visible() {
+    updateClipping(this.camera, this.controls.getDistance())
+    return visibleLayers(this.current.layers, this.camera)
+  }
+  async #sync(layers: Layer[]) {
+    const wanted = new Set(layers.map((l) => l.id))
+    for (const [id, item] of this.items) {
+      if (wanted.has(id)) continue
+      this.scene.remove(item.root)
+      item.mixer.stopAllAction()
+      dispose(item.root)
+      this.items.delete(id)
+    }
+    const downloads = new Map<string, Promise<ArrayBuffer>>()
+    const add = async (layer: Layer) => {
       let item = this.items.get(layer.id)
       if (!item) {
         try {
-          item = await model(await this.bytes(layer.file))
+          const bytes = downloads.get(layer.file) ?? this.bytes(layer.file)
+          downloads.set(layer.file, bytes)
+          item = await model(await bytes)
         } catch (error) {
           throw new Error(layer.id + ' · ' + (error as Error).message)
         }
@@ -177,11 +214,51 @@ export class WorldView {
         if (item.clips.length && !this.#reduce) this.play(layer.id, 0)
       }
       item.root.name = layer.id
-      item.root.visible = true
+      item.root.visible = !this.hidden.has(layer.id)
       applyPlacement(item.root, layer)
-      this.scene.add(item.root)
+      if (!item.root.parent) this.scene.add(item.root)
+    }
+    // Bound concurrent fetches and decodes, even for a wide view of many small assets.
+    for (let i = 0; i < layers.length; i += 4) {
+      await Promise.all(layers.slice(i, i + 4).map(add))
+      if (this.#streaming && this.#refreshNeeded) break
     }
     this.draw()
+  }
+  #refresh() {
+    this.#refreshNeeded = true
+    if (!this.#updating) {
+      this.#updating = (async () => {
+        // Publish the pending promise before even a no-op refresh can finish.
+        await Promise.resolve()
+        try {
+          while (this.#refreshNeeded) {
+            this.#refreshNeeded = false
+            const layers = this.#visible().filter((l) => !this.hidden.has(l.id))
+            const forced = this.current.layers.find((l) => l.id === this.#focus)
+            if (forced && !layers.includes(forced)) layers.push(forced)
+            if (layers.length !== this.items.size || layers.some((l) => !this.items.has(l.id)))
+              await this.#sync(layers)
+            else break
+          }
+        } finally {
+          this.#updating = undefined
+        }
+      })()
+    }
+    return this.#updating
+  }
+  async inspect(id: string) {
+    this.hidden.delete(id)
+    if (this.#streaming && !this.items.has(id)) {
+      this.#focus = id
+      try {
+        await this.#refresh()
+      } finally {
+        this.#focus = undefined
+      }
+    }
+    this.frame(id)
   }
   lights(view: SceneData['view']) {
     const ambient = view.ambient ?? (this.#panorama ? 0 : 1.65)
@@ -194,11 +271,12 @@ export class WorldView {
     }
   }
   toggle(id: string) {
+    if (this.hidden.has(id)) this.hidden.delete(id)
+    else this.hidden.add(id)
     const item = this.items.get(id)
-    if (item) {
-      item.root.visible = !item.root.visible
-      this.draw()
-    }
+    if (item) item.root.visible = !this.hidden.has(id)
+    if (this.#streaming) void this.#refresh().catch(this.streamError)
+    this.draw()
   }
   play(id: string, index: number) {
     const item = this.items.get(id)
@@ -232,6 +310,11 @@ export class WorldView {
   frame(id?: string) {
     if (this.canvas.clientHeight) this.camera.aspect = this.canvas.clientWidth / this.canvas.clientHeight
     const bounds = new Box3()
+    if (id) this.hidden.delete(id)
+    for (const layer of this.current.layers) {
+      if ((id && layer.id !== id) || this.hidden.has(layer.id) || this.items.has(layer.id)) continue
+      bounds.union(layerBox(layer))
+    }
     for (const [key, item] of this.items) {
       if (id && key !== id) continue
       if (!id && !item.root.visible) continue
@@ -313,11 +396,20 @@ export class WorldView {
         animating = true
       }
     const d = this.controls.getDistance()
-    this.camera.near = Math.max(0.00005, d / 3000)
-    this.camera.far = Math.max(5000, d * 4000)
-    this.camera.updateProjectionMatrix()
+    updateClipping(this.camera, d)
     this.renderer.render(this.scene, this.camera)
     if (this.dirty) {
+      if (this.#streaming) {
+        const key = [
+          this.camera.aspect,
+          ...this.camera.position.toArray(),
+          ...this.controls.target.toArray(),
+        ].join(',')
+        if (key !== this.#lastView) {
+          this.#lastView = key
+          void this.#refresh().catch(this.streamError)
+        }
+      }
       if (this.grid) drawGuide(this.overlay, this.camera, this.controls.target)
       this.moved()
       this.dirty = false

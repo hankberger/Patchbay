@@ -3,6 +3,9 @@ name: Patchbay
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
 
@@ -12,59 +15,59 @@ permissions:
 env:
   PATCHBAY_REPO: ${{ github.repository }}
 
+# Supersede old PR builds, never cancel the check for a different queue candidate.
 concurrency:
-  group: world-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: patchbay-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  content:
-    name: Review world changes
-    if: github.event_name == 'pull_request'
+  gate:
+    name: Patchbay gate
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha }}
+      CANDIDATE: ${{ github.sha }}
     steps:
-      # The merge commit and both parents are needed for an accurate comparison.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: incoming
           persist-credentials: false
-          fetch-depth: 2
-      - name: Identify content changes
+          # Queue candidates can have multiple ancestors between main and HEAD.
+          fetch-depth: ${{ github.event_name == 'merge_group' && '0' || '2' }}
+      - name: Classify the entire proposed merge
         id: scope
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          MERGE_SHA: ${{ github.sha }}
+        shell: bash
         run: |
-          if git -C incoming diff --quiet --no-ext-diff "$BASE_SHA" "$MERGE_SHA" -- world/; then
-            echo 'No world content changed. Review application or documentation changes separately before running them.' >> "$GITHUB_STEP_SUMMARY"
-          else
-            code=$?
-            if [ "$code" != 1 ]; then exit "$code"; fi
-            echo 'world=true' >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          test "$(git -C incoming rev-parse HEAD)" = "$CANDIDATE"
+          if [[ "$GITHUB_EVENT_NAME" != push ]]; then
+            test "$BASE_SHA" != "$CANDIDATE"
+            git -C incoming merge-base --is-ancestor "$BASE_SHA" "$CANDIDATE"
           fi
-      - name: Prepare the base revision in a separate worktree
-        if: steps.scope.outputs.world == 'true'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: git -C incoming worktree add --detach ../trusted "$BASE_SHA"
+          if git -C incoming diff --quiet --no-ext-diff "$BASE_SHA" "$CANDIDATE" -- world; then
+            echo "dir=incoming" >> "$GITHUB_OUTPUT"
+          else
+            rc=$?
+            if [[ "$rc" != 1 ]]; then exit "$rc"; fi
+            # Only the base revision supplies dependencies and tools. The review
+            # reads candidate Git blobs and rejects mixed code and world changes.
+            git -C incoming worktree add --detach ../trusted "$BASE_SHA"
+            echo "dir=trusted" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: steps.scope.outputs.world == 'true'
         with:
-          node-version-file: trusted/.nvmrc
+          node-version-file: ${{ steps.scope.outputs.dir }}/.nvmrc
           package-manager-cache: false
-      - name: Install the base revision's locked dependencies
-        if: steps.scope.outputs.world == 'true'
-        working-directory: trusted
+      - name: Install locked dependencies
+        working-directory: ${{ steps.scope.outputs.dir }}
         run: npm ci --ignore-scripts --no-fund --no-audit
-      - name: Validate world data and render both revisions
-        if: steps.scope.outputs.world == 'true'
+      - name: Validate and render the combined world and test its web build
+        if: steps.scope.outputs.dir == 'trusted'
         working-directory: trusted
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          MERGE_SHA: ${{ github.sha }}
-        run: npm run review -- "$BASE_SHA" "$MERGE_SHA" --photos
+        run: npm run review -- "$BASE_SHA" "$CANDIDATE" --photos --web
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.scope.outputs.world == 'true'
+        if: steps.scope.outputs.dir == 'trusted'
         id: preview
         with:
           name: world-review
@@ -72,30 +75,55 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Link the review artifact
-        if: steps.scope.outputs.world == 'true'
+        if: steps.scope.outputs.dir == 'trusted'
         env:
           LINK: ${{ steps.preview.outputs.artifact-url }}
         run: echo "[Download the playable review]($LINK)" >> "$GITHUB_STEP_SUMMARY"
-
-  main:
-    name: Verify merged world
-    if: github.event_name == 'push'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .nvmrc
-          package-manager-cache: false
-      - run: npm ci --ignore-scripts --no-fund --no-audit
-      - run: npm run verify
-      - run: npm run test:browser
+      - name: Check the application, tests, offline build and web build
+        if: steps.scope.outputs.dir == 'incoming'
+        working-directory: incoming
+        run: |
+          npm run verify
+          npm run test:browser
+          npm run test:handoff
+          npm run test:web
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'push'
         with:
           name: patchbay-offline
-          path: dist/index.html
+          path: incoming/dist/index.html
           if-no-files-found: error
           retention-days: 14
+      - name: Package the tested static site
+        if: github.event_name == 'push' && vars.PATCHBAY_PAGES == 'true'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: incoming/dist/web/
+
+  deploy:
+    name: Publish tested main
+    needs: gate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PATCHBAY_PAGES == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Skip superseded revisions
+        id: revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+          if [[ "$latest" == "$GITHUB_SHA" ]]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Deploy to GitHub Pages
+        id: deployment
+        if: steps.revision.outputs.current == 'true'
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

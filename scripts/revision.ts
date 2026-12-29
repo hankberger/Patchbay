@@ -6,6 +6,7 @@ import type { Change } from '../src/world.ts'
 import { checkFile, compile, fileLimit, readSource } from './assets.ts'
 import type { Source } from './assets.ts'
 import { writePage, embed } from './bundle.ts'
+import { writeWeb } from './web.ts'
 
 function git(repo: string, args: string[], maxBuffer = 512 * 1024) {
   return execFileSync('git', ['-C', repo, ...args], { maxBuffer, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -25,21 +26,39 @@ export function commit(repo: string, ref: string) {
 // Resolve regular blobs from Git. No checkout, user-defined filters or imports from the candidate.
 export function sourceAt(repo: string, ref: string): Source {
   const sha = commit(repo, ref)
-  const tree = git(repo, ['ls-tree', '-rz', '--full-tree', sha, '--', 'world/'])
+  const tree = git(repo, ['ls-tree', '-rzl', '--full-tree', sha, '--', 'world/'])
     .toString()
     .split('\0')
     .filter(Boolean)
   const files: Source = new Map()
+  const entries: { oid: string; file: string; size: number }[] = []
   let total = 0
   for (const line of tree) {
-    const entry = /^100644 blob ([0-9a-f]{40,64})\tworld\/(.+)$/.exec(line)
+    const entry = /^100644 blob ([0-9a-f]{40,64}) +([0-9]+)\tworld\/(.+)$/.exec(line)
     if (!entry) throw new Error('Use only regular non-executable world files')
-    const [, oid, file] = entry
-    fileLimit(file)
-    const size = Number(git(repo, ['cat-file', '-s', oid]))
+    const [, oid, length, file] = entry
+    const size = Number(length)
     checkFile(file, size)
     if ((total += size) > limit.total) throw new Error('World files exceed 96 MiB')
-    files.set(file, git(repo, ['cat-file', 'blob', oid], size + 1))
+    entries.push({ oid, file, size })
+  }
+  if (!entries.length) return files
+  // Validate all sizes first, then stream one binary-safe batch from Git instead
+  // of launching two child processes per layer and per sidecar.
+  const data = execFileSync('git', ['-C', repo, 'cat-file', '--batch'], {
+    input: entries.map((e) => e.oid + '\n').join(''),
+    maxBuffer: total + entries.length * 100,
+    stdio: ['pipe', 'pipe', 'pipe'],
+  })
+  let offset = 0
+  for (const { oid, file, size } of entries) {
+    const header = oid + ' blob ' + size + '\n'
+    if (data.toString('ascii', offset, offset + header.length) !== header)
+      throw new Error('Unexpected Git blob header for ' + file)
+    offset += header.length
+    files.set(file, data.subarray(offset, offset + size))
+    offset += size
+    if (data[offset++] !== 10) throw new Error('Truncated Git blob for ' + file)
   }
   return files
 }
@@ -79,7 +98,7 @@ export function compare(repo: string, baseRef: string, headRef: string) {
   if (!changes.length) throw new Error('No world changes detected')
   return { base, head, old, next, changes }
 }
-export async function preview(dir: string, old: Source, next: Source, focus?: string) {
+export async function preview(dir: string, old: Source, next: Source, focus?: string, webDir?: string) {
   const changes = diff(old, next)
   const before = await compile(old),
     after = await compile(next)
@@ -93,6 +112,7 @@ export async function preview(dir: string, old: Source, next: Source, focus?: st
   if (selected && ![...before.scene.layers, ...after.scene.layers].some((l) => l.id === selected))
     throw new Error('Unknown layer ' + selected)
   mkdirSync(dir, { recursive: true })
+  if (webDir) await writeWeb(after, webDir)
   await writePage(
     {
       host: 'review',
@@ -106,13 +126,25 @@ export async function preview(dir: string, old: Source, next: Source, focus?: st
   )
   return {
     changes,
-    before: { version: before.scene.version, layers: before.scene.layers.length, ...before.stats },
-    after: { version: after.scene.version, layers: after.scene.layers.length, ...after.stats },
+    before: {
+      version: before.scene.version,
+      layers: before.scene.layers.length,
+      bytes: before.compiledBytes,
+      opening: before.opening,
+      ...before.stats,
+    },
+    after: {
+      version: after.scene.version,
+      layers: after.scene.layers.length,
+      bytes: after.compiledBytes,
+      opening: after.opening,
+      ...after.stats,
+    },
   }
 }
-export async function review(repo: string, baseRef: string, headRef: string, dir: string) {
+export async function review(repo: string, baseRef: string, headRef: string, dir: string, webDir?: string) {
   const { base, head, old, next } = compare(repo, baseRef, headRef)
-  const report = { base, head, ...(await preview(dir, old, next)) }
+  const report = { base, head, ...(await preview(dir, old, next, undefined, webDir)) }
   writeFileSync(join(dir, 'report.json'), JSON.stringify(report, null, 2) + '\n')
   return report
 }

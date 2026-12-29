@@ -25,6 +25,7 @@ async function main() {
     live = world.host === 'live'
   const canvas = $('space') as HTMLCanvasElement
   const view = new WorldView(canvas, $('guide') as HTMLCanvasElement, world)
+  view.streamError = fail
   let people: Visitor[] = [],
     mine = 0,
     panel = '',
@@ -140,7 +141,7 @@ async function main() {
       action('Copy agent prompt', copyPrompt, 'primary', 'terminal'),
       el(
         'p',
-        'Your agent will build the change in your fork and show you a preview. Once you approve, it can open a pull request for community review.'
+        'Your agent shows you a local preview. Once you approve, it pushes that revision and opens a pull request. World changes can merge automatically after checks pass.'
       )
     )
     if (repo) body.append(actions(link('Repository', repo), link('Open PRs', repo + '/pulls')))
@@ -151,9 +152,13 @@ async function main() {
     for (const l of view.current.layers) {
       const b = action(
         '',
-        () => {
-          view.frame(l.id)
-          inspect(l.id)
+        async () => {
+          try {
+            await view.inspect(l.id)
+            inspect(l.id)
+          } catch (e) {
+            fail(e)
+          }
         },
         'name quiet'
       )
@@ -167,7 +172,7 @@ async function main() {
         'quiet'
       )
       function paint() {
-        const visible = view.items.get(l.id)?.root.visible
+        const visible = !view.hidden.has(l.id)
         toggle.replaceChildren(icon(visible ? 'visible' : 'hidden'))
         toggle.title = (visible ? 'Hide ' : 'Show ') + (l.title ?? l.id)
         toggle.setAttribute('aria-label', toggle.title)
@@ -473,16 +478,22 @@ async function main() {
   $('review').hidden = !review
   $('changeCount').textContent = String(world.changes?.length ?? 0)
   document.body.classList.toggle('review', review)
-  $('share').hidden = !live
+  $('share').hidden = !live && world.host !== 'static'
   $('status').toggleAttribute('disabled', !live)
-  $('online').textContent = review ? 'PR preview' : live ? 'Connecting…' : 'Offline'
+  $('online').textContent = review
+    ? 'PR preview'
+    : live
+      ? 'Connecting…'
+      : world.host === 'static'
+        ? 'Shared world'
+        : 'Offline'
   button('fullscreen').hidden = !document.fullscreenEnabled
   if (review) {
     $('status').title = 'Offline PR review'
     $('status').setAttribute('aria-label', 'Offline PR review')
   }
-  await view.load(world.scene)
   const pose: CameraPose | undefined = poseFromLink()
+  await view.load(world.scene, pose)
   if (pose) view.go(pose)
   else if (world.focus && !view.items.has(world.focus) && world.before) {
     await view.load(world.before)

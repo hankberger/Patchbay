@@ -30,11 +30,13 @@ export type Layer = Metadata & {
   file: string
   bytes: number
   stats: Stats
+  bounds?: [Vec, Vec]
+  resident?: true
 }
 export type SceneData = { layers: Layer[]; view: ViewSettings; sky?: string; version: string }
 export type Change = { path: string; kind: 'added' | 'changed' | 'removed' }
 export type World = {
-  host: 'live' | 'offline' | 'review'
+  host: 'live' | 'static' | 'offline' | 'review'
   scene: SceneData
   before?: SceneData
   changes?: Change[]
@@ -45,16 +47,28 @@ export type World = {
 export type Visitor = { id: number; camera?: CameraPose }
 export const MB = 1024 * 1024
 export const limit = {
-  glb: 32 * MB,
+  glb: 4 * MB,
   usda: 4 * MB,
-  sky: 16 * MB,
+  sky: 4 * MB,
   json: 16 * 1024,
   total: 96 * MB,
+  layers: 256,
   triangles: 2000000,
   draws: 2500,
   vertices: 4000000,
   pixels: 64 * MB,
   lights: 32,
+}
+// Applies to the opening view, including the panorama. A content hash transfers
+// once but each placement still has its own drawing and decoding cost.
+export const openingLimit = {
+  bytes: 12 * MB,
+  requests: 32,
+  draws: 600,
+  vertices: 1000000,
+  triangles: 500000,
+  pixels: 16 * MB,
+  lights: 12,
 }
 export const validId = (id: string) =>
   /^[a-z0-9][a-z0-9_-]{0,79}$/.test(id) && !/^(view|sky|con|prn|aux|nul|com\d|lpt\d)$/.test(id)
@@ -94,7 +108,8 @@ export function brief(repo?: string, point?: Vec, id?: string) {
       : '',
     id ? 'The selected layer ID is ' + id + '.' : '',
     'Inspect nearby work and preserve existing credits. Write the scene in USDA or generate a GLB with code using scripts/author.ts. Handle placement and any requested environment changes. Keep the PR limited to world/.',
-    'Validate with npm run check and npm run world -- preview. Show me the before and after, then prepare a PR against main. Only publish with my approval.',
+    'Use npm run world -- preview to iterate. Commit the world changes locally and run npm run contribute -- prepare. Show me the local before and after, credits, and the proposed PR against main. Only publish with my approval.',
+    'Once I approve that exact preview, run npm run contribute -- submit --approved <preview-id> to push and open the PR. Report the link and check the result. Never send a revised change without showing it to me again.',
   ]
     .filter(Boolean)
     .join('\n')

@@ -66,15 +66,20 @@ export function budget(stats: Stats) {
       throw new Error('Scene exceeds the browser budget for ' + key + ' (' + limit[key] + ')')
   }
 }
-type Primitive = { indices?: number; attributes: { POSITION: number }; mode?: number }
-type Gltf = {
+type Primitive = { indices?: number; attributes: { POSITION: number }; mode?: number; targets?: unknown[] }
+export type Gltf = {
   asset: { version: string }
   buffers?: { byteLength: number }[]
   bufferViews?: { buffer: number; byteOffset?: number; byteLength: number }[]
-  accessors?: { count: number }[]
+  accessors?: { count: number; min?: number[]; max?: number[]; normalized?: boolean }[]
   images?: { mimeType: string; bufferView: number }[]
   nodes?: {
     mesh?: number
+    matrix?: number[]
+    scale?: number[]
+    rotation?: number[]
+    translation?: number[]
+    skin?: number
     children?: number[]
     extensions?: {
       KHR_lights_punctual?: unknown
@@ -91,7 +96,10 @@ type Gltf = {
 
 // Reject non-embedded content and over-budget geometry before building the viewer.
 export function inspectGLB(data: Uint8Array) {
-  if (data.byteLength > limit.glb || data.byteLength < 20) throw new Error('Expected a GLB up to 32 MiB')
+  if (data.byteLength > limit.glb || data.byteLength < 20)
+    throw new Error(
+      'Expected a GLB up to ' + limit.glb / MB + ' MiB. Split large models into independent layers.'
+    )
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
   const u32 = (i: number) => view.getUint32(i, true)
   if (u32(0) !== 0x46546c67 || u32(4) !== 2 || u32(8) !== data.length || u32(16) !== 0x4e4f534a)

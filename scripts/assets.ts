@@ -6,6 +6,8 @@ import { z } from 'zod'
 import { validateBytes } from 'gltf-validator'
 import { blankStats, budget, imageSize, inspectGLB } from '../src/glb.ts'
 import { limit, validId, validPose } from '../src/world.ts'
+import { openingBudget } from '../src/visibility.ts'
+import { spatialInfo } from './bounds.ts'
 import type { Layer, SceneData, Stats, ViewSettings } from '../src/world.ts'
 
 const n = z.number().min(-10000000).max(10000000)
@@ -45,7 +47,13 @@ export const settings = z.strictObject({
   skyIntensity: light,
 })
 export type Source = Map<string, Buffer>
-export type Compiled = { scene: SceneData; files: Map<string, Buffer>; stats: Stats }
+export type Compiled = {
+  scene: SceneData
+  files: Map<string, Buffer>
+  stats: Stats
+  opening: ReturnType<typeof openingBudget>
+  compiledBytes: number
+}
 const hash = (x: Buffer | string) => createHash('sha256').update(x).digest('hex')
 const text = (b: Buffer) => new TextDecoder('utf8', { fatal: true }).decode(b)
 
@@ -104,7 +112,7 @@ async function fromUsd(raw: string) {
 }
 
 export async function validateModel(bytes: Buffer) {
-  const { stats } = inspectGLB(bytes)
+  const { stats, json } = inspectGLB(bytes)
   const { issues } = await validateBytes(new Uint8Array(bytes), { format: 'glb', maxIssues: 128 })
   if (issues.numErrors || issues.truncated) {
     const message = issues.messages
@@ -114,7 +122,7 @@ export async function validateModel(bytes: Buffer) {
       .join('\n')
     throw new Error(message || 'Too many validation messages to complete model validation')
   }
-  return stats
+  return { stats, json }
 }
 export async function compile(source: Source): Promise<Compiled> {
   const layers: Layer[] = [],
@@ -122,14 +130,22 @@ export async function compile(source: Source): Promise<Compiled> {
     stats = blankStats()
   let total = 0,
     sky: string | undefined,
+    skyPixels = 0,
     view: ViewSettings = {}
   const manifest: string[][] = []
   const names = [...source.keys()].sort()
+  if (names.filter((file) => /\.(usda|glb)$/.test(file)).length > limit.layers)
+    throw new Error('World exceeds ' + limit.layers + ' layers')
   const store = (b: Buffer) => {
     const key = hash(b)
-    files.set(key, b)
+    if (!files.has(key)) {
+      compiledBytes += b.length
+      if (compiledBytes > limit.total) throw new Error('Compiled scene exceeds 96 MiB')
+      files.set(key, b)
+    }
     return key
   }
+  let compiledBytes = 0
   for (const file of names) {
     const raw = source.get(file)!
     checkFile(file, raw.length)
@@ -146,6 +162,7 @@ export async function compile(source: Source): Promise<Compiled> {
         const { w, h, pixels } = imageSize(raw, file.endsWith('jpg') ? 'image/jpeg' : 'image/png')
         if (w !== 2 * h) throw new Error('Use a 2:1 equirectangular panorama')
         sky = store(raw)
+        skyPixels = pixels
         stats.pixels += pixels
         budget(stats)
         continue
@@ -160,7 +177,7 @@ export async function compile(source: Source): Promise<Compiled> {
       const sidecar = source.get(id + '.json')
       const meta = sidecar ? metadata.parse(JSON.parse(text(sidecar))) : {}
       const bytes = ext === 'usda' ? await fromUsd(text(raw)) : raw
-      const metrics = await validateModel(bytes)
+      const { stats: metrics, json } = await validateModel(bytes)
       for (const k of Object.keys(stats) as (keyof Stats)[]) stats[k] += metrics[k]
       budget(stats)
       layers.push({
@@ -170,21 +187,23 @@ export async function compile(source: Source): Promise<Compiled> {
         stats: metrics,
         bytes: bytes.length,
         ...meta,
+        ...spatialInfo(json, metrics, meta),
       })
     } catch (e) {
       throw new Error('world/' + file + ': ' + (e as Error).message)
     }
   }
-  if ([...files.values()].reduce((s, b) => s + b.length, 0) > limit.total)
-    throw new Error('Compiled scene exceeds 96 MiB')
+  const scene = { layers, view, sky, version: hash(JSON.stringify(manifest)).slice(0, 12) }
   return {
-    scene: { layers, view, sky, version: hash(JSON.stringify(manifest)).slice(0, 12) },
+    scene,
     files,
     stats,
+    compiledBytes,
+    opening: openingBudget(scene, sky ? files.get(sky)!.length : 0, skyPixels),
   }
 }
 export const readWorld = (dir = 'world') => compile(readSource(dir))
-export function report({ scene, stats }: Compiled) {
+export function report({ scene, stats, opening, compiledBytes }: Compiled) {
   for (const a of scene.layers)
     console.log(
       [
@@ -199,6 +218,15 @@ export function report({ scene, stats }: Compiled) {
     )
   if (scene.sky) console.log('Environment panorama')
   if (Object.keys(scene.view).length) console.log('View settings', JSON.stringify(scene.view))
+  console.log(
+    'Initial assets · ' +
+      opening.requests +
+      ' requests · ' +
+      opening.bytes +
+      ' bytes / ' +
+      compiledBytes +
+      ' bytes total'
+  )
   console.log(
     'Patchbay ' +
       scene.version +

@@ -35,6 +35,7 @@ async function cli() {
         '  preview [id]            Compare the worktree with main or --base <ref> in dist/preview/',
         '  photo [id]              Capture the world or a layer in dist/',
         '  build                   Save a standalone world in dist/index.html',
+        '  web [--smoke]           Build dist/web with separate assets and optionally test it in Chromium',
         '  usd                     Export static USD geometry layers in dist/usd/',
         '  schema                  Regenerate metadata and view schemas',
       ].join('\n')
@@ -110,6 +111,15 @@ async function cli() {
     case 'build':
       await writePage({ scene, host: 'offline', files: embed(files) })
       break
+    case 'web': {
+      const { writeWeb } = await import('./web.ts')
+      await writeWeb(compiled)
+      if (args.includes('--smoke')) {
+        const { checkWeb } = await import('./check-web.ts')
+        await checkWeb('dist/web')
+      }
+      break
+    }
     case 'photo': {
       if (first && !scene.layers.some((l) => l.id === first)) throw new Error('Unknown layer ' + first)
       const prefix = 'dist/' + (first ?? 'world')
