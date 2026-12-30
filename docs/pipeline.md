@@ -79,9 +79,9 @@ gh api --method POST repos/OWNER/REPO/rulesets --input .github/main.ruleset.json
 
 ### Cloudflare Workers Builds
 
-1. Create `workers-production` at the first passing main commit. This is a release pointer, so do not make separate commits there. Keep `main` as the default branch for contributions.
+1. Create `workers-production` at the first passing main commit. Import [production.ruleset.json](../.github/production.ruleset.json) to require the GitHub Actions check on the promoted commit and block deletion and force pushes. This branch points to a tested commit on `main`. Keep `main` as the default branch for contributions and do not make separate commits on the release branch.
 2. In [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/), connect only the shared repository. Set the production branch to `workers-production` and disable preview builds for all other branches. The Worker name must match [wrangler.jsonc](../wrangler.jsonc). Use a build credential with just the access needed for this Worker.
-3. Build with `PATCHBAY_REPO=hankberger/Patchbay npm run build:worker` (change the slug for another world). Deploy with `npx wrangler deploy`. The build uses the committed dependency lock and Node version. The Worker serves only the generated public directory. Cloudflare holds its own credentials.
+3. Build with `npm ci --ignore-scripts --no-fund --no-audit && PATCHBAY_REPO=hankberger/Patchbay npm run build:worker` (change the slug for another world). Deploy with `npx wrangler deploy`. The build uses the committed dependency lock and Node version. The Worker serves only the generated public directory. Cloudflare holds its own credentials.
 4. Set GitHub repository variable `PATCHBAY_URL` to the HTTPS Worker origin. After the first successful deployment set `PATCHBAY_DEPLOY=workers-builds`. Run **Patchbay → Run workflow** on main to verify the public revision. The release job checks the scene fingerprint, Git commit, asset count, and viewer bytes against its tested artifact. If Cloudflare fails after the branch advances, retry that build in Cloudflare before rerunning verification.
 
 ### Optional organization merge queue

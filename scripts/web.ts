@@ -55,5 +55,5 @@ export function readWeb(dir: string) {
   if (data.scene.sky) keys.add(data.scene.sky)
   if (keys.size !== files.size || [...keys].some((key) => !files.has(key)))
     throw new Error('Incomplete web build')
-  return { html, data, files }
+  return { html, data, files, manifest: match[1] }
 }
