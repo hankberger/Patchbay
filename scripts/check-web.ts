@@ -1,28 +1,11 @@
-import { createHash } from 'node:crypto'
-import { readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { openingLimit } from '../src/world.ts'
-import type { World } from '../src/world.ts'
+import { readWeb } from './web.ts'
 import { browser, ready } from './snapshot.ts'
 import { serve } from './server.ts'
 
 // Run against the actual deployable bytes, including the subpath-relative content URLs.
 export async function checkWeb(dir: string) {
-  const html = readFileSync(join(dir, 'index.html'), 'utf8')
-  const match = /<script type="application\/json" id="data">(.+?)<\/script>/s.exec(html)
-  if (!match) throw new Error('No web manifest')
-  const data = JSON.parse(match[1]) as World
-  if (data.host !== 'static' || data.files) throw new Error('Expected a chunked static build')
-  const files = new Map<string, Buffer>()
-  for (const id of readdirSync(join(dir, 'content'))) {
-    const b = readFileSync(join(dir, 'content', id))
-    if (createHash('sha256').update(b).digest('hex') !== id) throw new Error('Asset digest mismatch')
-    files.set(id, b)
-  }
-  const keys = new Set(data.scene.layers.map((l) => l.file))
-  if (data.scene.sky) keys.add(data.scene.sky)
-  if (keys.size !== files.size || [...keys].some((key) => !files.has(key)))
-    throw new Error('Incomplete web build')
+  const { html, data, files } = readWeb(dir)
   const server = await serve({
     host: '127.0.0.1',
     port: 0,

@@ -4,6 +4,10 @@
 /coverage/
 /test-results/
 /tmp/
+/.wrangler/
+/worker-configuration.d.ts
+.dev.vars
+.dev.vars.*
 .env
 .env.*
 !.env.example

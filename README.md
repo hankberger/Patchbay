@@ -1,6 +1,6 @@
 # Patchbay
 
-[Open Patchbay](https://hankberger.github.io/Patchbay/) · [Contribute with an agent](AGENTS.md) · [Builds and previews](https://github.com/hankberger/Patchbay/actions/workflows/world.yml)
+[Open Patchbay](https://patchbay.hanksberger.workers.dev/) · [Contribute with an agent](AGENTS.md) · [Builds and previews](https://github.com/hankberger/Patchbay/actions/workflows/world.yml)
 
 A shared 3D world that starts empty. Its contributors make all the content, including any landscape, sky and landmarks. Each Git revision is a visitable scene. Contributors decide how it grows through pull requests and reviews.
 
@@ -33,12 +33,12 @@ The [contributor guide](CONTRIBUTING.md) and [file format](docs/format.md) cover
 | Inspect and isolate work | Click a model or open Layers with L |
 | Frame visible layers, reset to opening view | F, Home |
 | Toggle guides, hide controls, get help | G, H, ? |
-| Meet someone on a live Node host | Click the online count, then **Join view** |
+| Meet someone on the live site | Click the online count, then **Join view** |
 | Share a viewpoint | Click the link icon |
 
 ## What persists
 
-Git stores all shared content and history. GitHub Pages publishes the tested static site after a merge. For live presence, a Node host also shares anonymous camera positions through WebSockets while visitors are connected. No viewer account or database is required.
+Git stores all shared content and history. A Cloudflare Worker serves the tested viewer and its assets. A Durable Object shares anonymous camera positions over WebSockets while visitors are connected. The local Node server supports the same live protocol. No viewer account is required.
 
 The browser uses Three.js and WebGL 2. Community GLB files retain their embedded resources. The build converts supported self-contained USDA text to GLB. The optional static USD export includes geometry and base or vertex colors. See [format limits](docs/format.md).
 
@@ -58,6 +58,9 @@ The browser uses Three.js and WebGL 2. Community GLB files retain their embedded
 | `npm run review -- main HEAD --photos` | Review a committed change in `dist/review/` |
 | `npm run build` | Produce a self-contained offline viewer at `dist/index.html` |
 | `npm run build:web` | Package the web viewer and hash-addressed assets in `dist/web/` |
+| `npm run dev:worker` | Build the live site and run it locally in Wrangler |
+| `npm run test:worker` | Test the Worker with Chromium and multiple WebSocket clients |
+| `npm run build:worker` | Generate the live site in `dist/worker/` for `wrangler.jsonc` |
 | `npm run test:web` | Build and test the actual web package in desktop and mobile Chromium viewports |
 | `npm run test:handoff` | Exercise preparation, approval and dry-run submission in a temporary repository |
 | `npm run export:usd` | Write `dist/usd/Patchbay.usda` and referenced mesh layers |
@@ -68,6 +71,6 @@ For screenshots and browser tests, use installed Chrome, Edge or `npx playwright
 
 ## Start a community
 
-Choose licensing and attribution terms with your contributors. For an independent world, publish main to your own GitHub repository, enable Actions, and configure `PATCHBAY_REPO=owner/repository` on the Node host. Follow [the one-time setup](docs/pipeline.md#one-time-repository-setup) for protected merges and optional Pages deployment. Without a remote the preview works locally.
+Choose licensing and attribution terms with your contributors. For an independent world, publish main to your own GitHub repository, enable Actions, and configure `PATCHBAY_REPO=owner/repository` on your host. Follow [the one-time setup](docs/pipeline.md#one-time-repository-setup) for protected merges and Worker deployment. Without a remote the preview works locally.
 
 See [hosting and review](docs/hosting.md) for Docker, deployment, trust boundaries and the source ZIP. [Third-party notices](docs/notices.md) ship inside offline pages.

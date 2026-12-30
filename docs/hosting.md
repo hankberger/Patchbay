@@ -16,7 +16,22 @@ The last command starts the live server. If you already have a Git checkout, ski
 
 To contribute to [Patchbay](https://github.com/hankberger/Patchbay), use the [agent guide](../AGENTS.md). For an independent community, agree on rights for code and contributed art, credit and how people can raise concerns. This starter does not grant a license for new contributions. Create a repository with main as the default branch, connect it as origin, then push main. Follow [the pipeline setup](pipeline.md#one-time-repository-setup) to protect main and authorize automated content merges.
 
-## Host the shared world
+## Cloudflare Workers
+
+The production entry point is [worker/index.ts](../worker/index.ts). Wrangler serves the viewer and its content hashes from `dist/worker/`. A Durable Object per scene revision shares up to 40 visitors' camera poses. Only the connection carries each visitor's pose. There are no writes to the world from a browser. The Worker checks the WebSocket origin, message size and rate. `/healthz` returns the scene fingerprint, Git revision, asset count and connected visitor count.
+
+Use Node 24.12 or newer and install the locked development dependencies. Set `PATCHBAY_REPO=owner/repository` before building outside GitHub Actions so agent prompts link to the right project.
+
+```sh
+npm ci --ignore-scripts
+npm run test:worker
+npx wrangler deploy --dry-run
+npm run dev:worker
+```
+
+The last command starts the local Worker on loopback. In an independent deployment, choose a unique Worker name in [wrangler.jsonc](../wrangler.jsonc), adjust the public link and follow [the pipeline setup](pipeline.md#one-time-repository-setup). Keep the first SQLite class migration for new installations. Only the generated public directory is served. Never expose all of `dist/`, which can also contain private previews.
+
+## Self-host with Node
 
 Run one Node instance with `npm ci --omit=dev --ignore-scripts` and `npm start`. Set `PATCHBAY_REPO` before starting for project links and agent prompts. Serve from the origin root with HTTPS and WebSocket upgrades for `/live`. Preserve the HTTP Host header. Give the proxy a socket timeout above 20 seconds. Keep development watch mode local. Apply traffic limits appropriate to your host.
 
@@ -29,11 +44,11 @@ Run one Node instance with `npm ci --omit=dev --ignore-scripts` and `npm start`.
 
 The host reads `world/` at startup, serves validated resources by content digest and publishes the revision fingerprint at `/healthz`. It accepts no world edits by HTTP or WebSocket. The Node process shares anonymous camera positions for up to 40 connected tabs and forgets them on disconnect. No uploaded files, account database, cookies or mounted data volumes are needed.
 
-After the main checks pass, update or replace the Node server from that exact revision. The scene persists in Git. Back up that repository. Restore a previous scene by redeploying a known revision, then submit a revert PR. The included deployment workflow targets optional static hosting on GitHub Pages. It does not restart a separate Node service.
+After the main checks pass, update or replace the Node server from that exact revision. The scene persists in Git. Back up that repository. Restore a previous scene by redeploying a known revision, then submit a revert PR. The included deployment workflow targets Cloudflare Workers. Manage any separate Node service independently.
 
 ### Static web hosting
 
-Use `npm run test:web` to build and verify `dist/web/`. Publish only this directory over HTTP or HTTPS. Keep the `content/` directory beside `index.html`. A subpath such as `/Patchbay/` works. Configure HTML for revalidation and cache immutable content hashes when the host permits it. Never expose all of `dist/`, which can contain private drafts. For GitHub Pages, enable the tested main deployment as described in [the pipeline setup](pipeline.md#one-time-repository-setup).
+Use `npm run test:web` to build and verify `dist/web/`. Publish only this directory over HTTP or HTTPS. Keep the `content/` directory beside `index.html`. A subpath such as `/Patchbay/` works. Configure HTML for revalidation and cache immutable content hashes when the host permits it. This standalone version has no live presence.
 
 ### Docker Compose
 

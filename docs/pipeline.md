@@ -17,7 +17,9 @@ flowchart TD
     human --> current
     current -->|No| build
     current -->|Yes| main[Squash into main and verify the build]
-    main -->|Tests pass and Pages enabled| publish[Publish the tested web directory]
+    main -->|Tests pass| production[Advance workers-production to the tested commit]
+    production --> publish[Cloudflare Workers Builds publishes that revision]
+    publish --> check[Compare the live site with the tested build]
 ```
 
 ## What one approval covers
@@ -68,12 +70,19 @@ A local clone cannot enforce GitHub settings. Set up the following in the **shar
 1. Use `main` as the default branch. In an independent copy, replace the owner on the first rule of [CODEOWNERS](../.github/CODEOWNERS) with the actual reviewer or team with write access. Verify that GitHub recognizes the owner. Authors cannot approve their own PRs, so a second trusted owner is needed for a maintainer's own code contributions.
 2. Enable Actions, squash merging and **Allow auto-merge**. Keep the default workflow token read-only and leave **Allow GitHub Actions to create and approve pull requests** off. Only the trusted merge job requests write access to repository contents. Use GitHub-hosted runners for untrusted PRs. GitHub may still request approval for new forks under the repository's [fork settings](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/approve-runs-from-forks).
 3. Once **Patchbay gate** has run, import [main.ruleset.json](../.github/main.ruleset.json) in **Settings → Rulesets** or use the command below. Check for overlapping rules first. There are no bypass actors. Require a PR, fresh code-owner approvals for owned paths, resolved conversations and a strict up-to-date **Patchbay gate** from GitHub Actions. The universal approval count is zero to allow world-only changes. Force pushes and deletion are blocked.
-4. Choose **Settings → Pages → Source → GitHub Actions**. Restrict the `github-pages` and `patchbay-merge` environments to main. Set the repository variable `PATCHBAY_PAGES=true`. A successful main build uploads the tested `dist/web/` tree and skips superseded revisions. To retry a missed deployment, run **Patchbay → Run workflow** on main. The [Node host](hosting.md) supports live presence separately.
+4. Restrict the `cloudflare-production` and `patchbay-merge` GitHub environments to the `main` branch. Follow [Workers setup](#cloudflare-workers-builds) below. The release job skips superseded revisions and fast-forwards the production branch only after the complete build passes.
 5. Set the repository variable `PATCHBAY_AUTO_MERGE=true` after verifying the protections. This lets the trusted job request merges automatically. The repository's native auto-merge setting alone does not start a merge. Set the variable to `false` to pause new requests. Handle pending entries separately. The strict setup uses the built-in job token and requires no stored secrets.
 
 ```sh
 gh api --method POST repos/OWNER/REPO/rulesets --input .github/main.ruleset.json
 ```
+
+### Cloudflare Workers Builds
+
+1. Create `workers-production` at the first passing main commit. This is a release pointer, so do not make separate commits there. Keep `main` as the default branch for contributions.
+2. In [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/), connect only the shared repository. Set the production branch to `workers-production` and disable preview builds for all other branches. The Worker name must match [wrangler.jsonc](../wrangler.jsonc). Use a build credential with just the access needed for this Worker.
+3. Build with `PATCHBAY_REPO=hankberger/Patchbay npm run build:worker` (change the slug for another world). Deploy with `npx wrangler deploy`. The build uses the committed dependency lock and Node version. The Worker serves only the generated public directory. Cloudflare holds its own credentials.
+4. Set GitHub repository variable `PATCHBAY_URL` to the HTTPS Worker origin. After the first successful deployment set `PATCHBAY_DEPLOY=workers-builds`. Run **Patchbay → Run workflow** on main to verify the public revision. The release job checks the scene fingerprint, Git commit, asset count, and viewer bytes against its tested artifact. If Cloudflare fails after the branch advances, retry that build in Cloudflare before rerunning verification.
 
 ### Optional organization merge queue
 
@@ -85,7 +94,7 @@ Eligible [organization repositories](https://docs.github.com/en/repositories/con
 - Git stops conflicting edits to the same lines or binary. Preserve both versions until intent is clear. The agent should fetch current main, resolve the change locally, show a revised preview and submit only after approval. A new branch and replacement PR avoid force-pushing over other work.
 - Two changes may merge cleanly in Git and still create a duplicate ID or exceed a browser budget together. Strict checks force the later PR to pass on the new base. An organization queue reruns the gate with the earlier queued PRs present. Fix the failing change, then retest.
 - The gate does not judge art, spatial overlap, licenses, creator consent, or whether a deletion is desirable. Use public discussion, report abuse and keep backups of the repository. To recover a world change, restore its prior files on a new branch and send a normal content PR. For urgent incidents, pause automatic merges and redeploy the last known good revision using the host's recovery procedure.
-- A failed web test blocks a new Pages deployment. The workflow also stores the offline build for 14 days. If a host swaps revisions, retain previous hash-addressed assets long enough for already-open sessions to finish fetching them.
+- A failed web or Worker test blocks promotion. The workflow stores the offline build for 14 days and the tested Worker assets for seven. Keep previous hash-addressed assets available long enough for already-open sessions to finish fetching them when running your own host.
 
 ## Rehearse locally
 
@@ -94,6 +103,8 @@ npm run verify
 npm run test:browser
 npm run test:handoff
 npm run test:web
+npm run test:worker -- --from-web
+npx wrangler deploy --dry-run
 ```
 
-The tests use generated data in disposable workspaces. They exercise an individually valid pair of PRs that fails when combined, a stale approval, renamed paths, queue and strict policies, lazy loading, offline comparisons and submission without network access. They cannot prove that a particular repository's permissions, App installation or Pages environment are correct. Verify those with a test PR before opening the repository to contributors.
+The tests use generated data in disposable workspaces. They cover an individually valid pair of PRs that fails when combined, a stale approval, renamed paths, queue and strict policies, lazy loading, offline comparisons, Worker asset delivery, camera sharing and submission without network access. Verify the repository protections and Cloudflare connection with a test PR before inviting contributors.

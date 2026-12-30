@@ -12,12 +12,16 @@
     "dev": "node scripts/serve.ts --watch",
     "build": "node scripts/world.ts build",
     "build:web": "node scripts/world.ts web",
+    "build:worker": "npm run build:web && node scripts/worker-assets.ts",
+    "dev:worker": "npm run build:worker && wrangler dev --local --ip 127.0.0.1",
+    "test:worker": "node tests/worker.ts",
+    "deploy:worker": "wrangler deploy",
     "test:web": "node scripts/world.ts web --smoke",
     "test:handoff": "node tests/handoff.ts",
     "check": "node scripts/world.ts check",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && wrangler types && tsc -p tsconfig.worker.json",
     "test": "node --test tests/*.test.ts",
-    "format": "prettier --write \"src/**/*.{css,ts}\" \"scripts/**/*.ts\" \"tests/**/*.ts\"",
+    "format": "prettier --write \"src/**/*.{css,ts}\" \"scripts/**/*.ts\" \"worker/**/*.ts\" \"tests/**/*.ts\"",
     "test:browser": "node tests/browser.ts",
     "verify": "npm run typecheck && npm run check && npm test && npm run build",
     "review": "node scripts/review.ts",
@@ -38,6 +42,7 @@
     "@types/ws": "8.18.2",
     "playwright": "1.66.1",
     "prettier": "3.10.3",
-    "typescript": "7.1.2"
+    "typescript": "7.1.2",
+    "wrangler": "4.177.0"
   }
 }
